@@ -1,0 +1,9 @@
+SteamMarketRadar V1.7.5
+
+本次更新：
+1. 固定所有页面的页头（抬头），向下滚动时页面标题与右侧操作按钮保持可见。
+2. 为防止浏览器缓存，更新了样式文件版本号。
+
+覆盖文件：
+- templates/base.html
+- static/style.css

@@ -1,0 +1,3 @@
+V1.3: stop / resume automatic collection, detailed errors, new Steam review API, publisher registry and catalog scan.
+Stop existing task before replacing files. Back up data. Copy app.py and templates into existing installation. Keep data, static and .venv. Double-click restart.bat if scheduled task is named Steam Market Radar. Ctrl+F5. No new dependencies.
+Python syntax checked. Live Steam and Flask runtime not verified in development environment.

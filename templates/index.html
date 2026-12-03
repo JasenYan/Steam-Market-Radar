@@ -1,0 +1,216 @@
+{% extends 'base.html' %}{% block content %}{% set names={'overview':'市场总览','new':'新品监测','cn':'中文市场','hot':'当日新品热门榜','upcoming':'即将发售','genres':'品类分析','tags':'标签分析','developers':'开发商库','publishers':'发行商库','self':'自行发行','watch':'竞品追踪','reports':'日期报表','all':'全部游戏','settings':'采集与设置'} %}<header><div><small>STEAM / MARKET INTELLIGENCE</small><h1>{{names.get(v,'全部游戏')}}</h1></div><a class="btn" href="/?view=settings">采集管理 →</a></header>{% if v=='settings' %}
+<link rel="stylesheet" href="/static/settings1611.css?v=1611">
+<div class="settings-dashboard">
+<nav class="settings-nav"><a href="#collect-panel">手动采集</a><a href="#queue171-panel">任务队列</a><a href="#auto-panel">自动任务</a><a href="#config-panel">全局设置</a><a href="#logs-panel">采集日志</a></nav>
+<section id="collect-panel">
+  <div class="setting-grid">
+    <div class="stack">
+      <div>
+        <h2>数据采集</h2>
+        <p class="compact-note">{{zone_label()}}（V1.2 之前的旧记录时区无法核实，统一按北京时间解释）。指定日期按所选时区的发售日筛选；若 Steam 只提供日期、不提供时间戳，则保留 Steam 原日期。采样值始终是采集时刻的实时数据，不会历史回填。</p>
+      </div>
+      <details class="callout">
+        <summary>采集模式说明（点击展开）</summary>
+        <ul class="help-list">
+          <li><b>增量发现 / 核验上线</b>：适合日常使用。会重新识别指定日期的新游戏，并核验原先处于“预计发售”的游戏是否已正式上线。</li>
+          <li><b>完整采集当天</b>：在增量发现基础上，同时更新静态资料与动态指标，适合做当日完整盘点。</li>
+          <li><b>仅刷新动态数据</b>：只更新本地已收录游戏的评价、在线与关注数，不重新搜新游戏，速度最快。</li>
+          <li>历史日期如出现遗漏，通常是因为 Steam 搜索页数不够，请适当提高“最多搜索页数”。</li>
+          <li>未来日期可收录预计发售游戏；未发售游戏不会采集在线和评价等动态指标。</li>
+        </ul>
+      </details>
+      <form method="post" action="/collect" class="setting-form">
+        <label>发售日（所选时区）
+          <input type="date" id="collectday" name="day" value="{{request.args.get('day',today)}}" required>
+        </label>
+        <label>最多搜索页数
+          <input type="number" name="pages" min="1" max="300" value="30">
+        </label>
+        <label>线程
+          <select name="workers"><option>2</option><option>4</option><option selected>6</option></select>
+        </label>
+        <div class="inline-actions">
+          <button type="button" class="ghost" onclick="shiftDay(-1)">前一天</button>
+          <button type="button" class="ghost" onclick="pickToday()">今天</button>
+          <button type="button" class="ghost" onclick="shiftDay(1)">后一天</button>
+        </div>
+        <div class="inline-actions">
+          <button id="discoverbtn" name="mode" value="discover">增量发现 / 核验上线</button>
+          <button id="collectbtn" name="mode" value="full">完整采集当天</button>
+          <button id="refreshbtn" name="mode" value="dynamic">仅刷新动态数据</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="setting-side">
+      <div class="callout">
+        <strong>当前状态</strong>
+        <div class="status-grid">
+          <div class="status-card"><small>任务日期</small><b id="miniDay">—</b></div>
+          <div class="status-card"><small>已收录新品</small><b id="miniTodayCount">—</b></div>
+          <div class="status-card"><small>已发售 / 预计发售</small><b id="miniSelectedCount">—</b></div>
+          <div class="status-card"><small>发现候选</small><b id="miniDiscovered">—</b></div>
+        </div>
+        <div class="inline-actions">
+          <button id="stopbtn" type="button" class="secondary" onclick="fetch('/stop',{method:'POST'}).then(refresh)" disabled>停止当前任务</button>
+          <form action="/resume-auto" method="post" id="resumeform" hidden><button class="ghost">恢复队列与自动采集</button></form>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>采集结果摘要</strong>
+        <ul class="status-list">
+          <li id="counts">读取中…</li>
+          <li id="taskidentity">读取中…</li>
+          <li id="discoveryinfo">读取中…</li>
+          <li id="times">读取中…</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="stack">
+    <div>
+      <div class="progress-head"><strong id="progress">读取状态…</strong><span id="speedInfo" class="compact-note"></span></div>
+      <progress id="bar" value="0" max="1"></progress>
+      <div class="dashboard-metrics">
+      {% for key,label in [('success','成功'),('partial','部分成功'),('unavailable','数据未知'),('retry','待重试'),('failed','失败'),('skipped','跳过')] %}<div class="status-card"><small>{{label}}</small><b id="stat-{{key}}">0</b></div>{% endfor %}
+      </div>
+      <p id="issuecounts" class="compact-note"></p>
+      <div class="callout"><strong>潜力雷达联动</strong><div id="potStatus" class="state-text">读取中…</div><small id="potDetail"></small> · <a href="/?view=potential">查看潜力雷达 →</a></div>
+    </div>
+    <div class="log-wrap">
+      <details>
+        <summary>数据未知 / 未识别（不算整款失败）</summary>
+        <pre id="missinglog"></pre>
+      </details>
+      <details>
+        <summary>待重试 / 接口异常</summary>
+        <pre id="liveerrors"></pre>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section id="queue171-panel"><div class="q-head"><h2>任务队列</h2><span id="queue171-summary" class="q-summary">读取中…</span></div><p class="compact-note">同一时间仅执行1个任务（每个采集任务默认6线程），最多5个等待任务，按提交顺序执行。手动和自动任务共享队列；重复请求不重复入队。停止采集会暂停队列，恢复后继续。等待任务可删除，重启后保留。</p><div class="scroll"><table><thead><tr><th>任务 / 来源</th><th>提交 / 执行时间</th><th>状态</th><th>结果 / 等待位置</th><th>操作</th></tr></thead><tbody id="queue171-active"></tbody></table></div><details><summary>最近5次队列执行结果</summary><div class="scroll"><table><thead><tr><th>任务</th><th>时间</th><th>状态</th><th>结果</th><th>操作</th></tr></thead><tbody id="queue171-recent"></tbody></table></div></details></section>
+<section id="auto-panel">
+  <h2>自动采集规则</h2>
+  <div class="callout">
+    <strong>今日优先 · 自动采集工作流</strong>
+    <ul class="help-list">
+      <li>每小时：发现新增游戏，并核验今日待发售游戏是否已经正式上线。</li>
+      <li>每 30 分钟：仅刷新今日已发售游戏的在线人数。</li>
+      <li>每 3 小时：刷新今日已发售游戏的评价与关注数。</li>
+      <li>每 6 小时：发现次日预计发售游戏。</li>
+      <li>每天 04:00：复核所有未发售游戏的日期、状态与关注数。</li>
+      <li>每次采集完成后，系统会自动重新刷新一次“潜力游戏雷达”当天评估。</li>
+    </ul>
+  </div>
+  <div class="inline-actions" style="margin-top:12px">
+    <form method="post" action="/retry16"><button class="secondary">补采失败任务</button></form>
+    <form method="post" action="/followers16"><button name="missing" value="1" class="ghost">补采缺失关注数</button><button class="ghost">重新采集全部关注数</button></form>
+  </div>
+
+  <h3>最近 5 次自动任务</h3>
+  <div class="scroll"><table><thead><tr><th>规则名称</th><th>采集内容 / 范围</th><th>开始 / 结束</th><th>状态</th><th>采集结果</th></tr></thead><tbody id="autoHistory"></tbody></table></div>
+  <p class="compact-note">包含自动规则及本地潜力评估；旧版本没有记录规则名称，因此无法补录其归属。各规则也提供最近 5 次执行记录。</p>
+
+  <h3>自定义周期规则</h3>
+  <p class="compact-note">按照上次成功取得的在线人数进行筛选；未知在线人数不会匹配人数区间。今日新增、次日发现和未发售复核规则不使用人数区间。周期从任务结束开始计算，任务串行排队执行；统一限速仍生效。</p>
+  <form method="post" action="/rules" class="setting-form">
+    <label>规则名 <input name="name" placeholder="高热度游戏"></label>
+    <label>对象 <select name="scope" id="scope"><option value="released">已发售游戏</option><option value="new">今日及未来7天发现</option><option value="watch">关注游戏</option><option value="all">全部已收录</option><option value="today_new">今日新增发现</option><option value="today_players">今日已发售在线</option><option value="today_metrics">今日已发售评价与关注</option><option value="tomorrow">次日预计发售发现</option><option value="upcoming_daily">未发售状态与关注复核</option><option value="recent7_players">近7日（不含今日）</option><option value="future">未来7天</option><option value="due">到期未发售</option><option value="recent7">最近7天</option><option value="recent30">8–30天</option><option value="upcoming">即将发售</option><option value="missing_followers">关注缺失</option></select></label>
+    <label>数据 <select name="metric"><option value="players">在线人数</option><option value="reviews">全球及简中评价</option><option value="all">全部动态指标</option><option value="details">游戏资料及价格</option><option value="followers">仅关注人数</option><option value="reviews_followers">评价及关注</option></select></label>
+    <label>周期（分钟） <input type="number" name="minutes" min="5" max="43200" value="60"></label>
+    <label>或每日定时（留空使用周期） <input type="time" name="at_time"></label>
+    <label>在线人数下限 <input type="number" name="min_players" min="0" placeholder="不限"></label>
+    <label>在线人数上限 <input type="number" name="max_players" min="0" placeholder="不限"></label>
+    <label>新品扫描页数 <input type="number" name="pages" min="1" max="300" value="3"></label>
+    <label>线程 <select name="workers"><option>2</option><option>4</option><option selected>6</option></select></label>
+    <button>新增规则</button>
+  </form>
+
+  <div class="scroll"><table><tr><th>名称</th><th>对象 / 数据</th><th>周期</th><th>在线范围</th><th>上次完成（{{zone_label()}}）</th><th>操作</th></tr>{% for r in rules %}<tr><td>{{r.name}}<small>{{"已启用" if r.enabled else "已停用"}}</small></td><td>{{{'new':'今日及未来7天','released':'已发售','watch':'关注','all':'全部','today_new':'今日新增发现','today_players':'今日已发售','today_metrics':'今日已发售','tomorrow':'次日预计发售','upcoming_daily':'未发售日期及关注','recent7_players':'近7日不含今日','future':'未来7天','due':'到期复核','recent7':'最近7天','recent30':'8–30天','upcoming':'即将发售','missing_followers':'关注缺失','potential_daily':'每日评估','potential_weekly':'每周复核'}.get(r.scope,r.scope)}} / {{ {'players':'在线','reviews':'评价','all':'全部动态','details':'资料价格','followers':'关注人数','reviews_followers':'评价及关注'}.get(r.metric,r.metric) }}</td><td>{{'周一 ' if r.scope=='potential_weekly' else ''}}{{r.at_time or (r.minutes|string + '分钟')}}<details><summary>编辑</summary><form method="post" action="/rules16/{{r.id}}/edit" class="setting-form"><label>分钟<input type="number" name="minutes" value="{{r.minutes}}" min="5"></label><label>定时<input type="time" name="at_time" value="{{r.at_time or ''}}"></label><label>线程<input type="number" name="workers" value="{{r.workers}}" min="1" max="6"></label><button>保存</button></form></details></td><td>{{r.min_players if r.min_players is not none else '不限'}} ~ {{r.max_players if r.max_players is not none else '不限'}}</td><td>{{r.last_run|localtime or '尚未执行'}}<details><summary>最近5次执行</summary><pre data-rule-history="{{r.id}}">读取中…</pre></details></td><td><div class="inline-actions rule-actions"><form method="post" action="/rules16/{{r.id}}"><button class="secondary">立即执行</button></form><form method="post" action="/rules/{{r.id}}/toggle"><button class="ghost">{{'停用' if r.enabled else '启用'}}</button></form><form method="post" action="/rules/{{r.id}}/delete"><button class="ghost">删除</button></form></div></td></tr>{% endfor %}</table></div>
+
+  </section>
+<section id="config-panel">
+  <h2>全局时间设置</h2>
+  <form method="post" action="/timezone" class="setting-form">
+    <label>展示与日切时区
+      <select name="zone">
+        <option value="Asia/Shanghai" {{"selected" if zone_value()=="Asia/Shanghai" else ""}}>北京时间 UTC+8</option>
+        <option value="America/New_York" {{"selected" if zone_value()=="America/New_York" else ""}}>美国东部时间 ET（自动夏令时）</option>
+      </select>
+    </label>
+    <button>保存时区</button>
+  </form>
+  <p class="compact-note">所有采样时间、每日规则与“今日/昨日”等筛选统一使用这里选择的时区；有发售时间戳的游戏会按所选时区重新归类，仅有日期的游戏保留 Steam 原日期。切换前请先停止采集。</p>
+</section>
+
+<section>
+  <h2>列表默认发售状态</h2>
+  <form method="post" action="/release-default" class="setting-form">
+    {% for k,n in [('overview','市场总览'),('all','全部游戏')] %}
+    <label>{{n}}
+      <select name="{{k}}">
+        {% for value,label in [('all','全部'),('released','已发售'),('upcoming','预计发售')] %}
+        <option value="{{value}}" {{'selected' if release_defaults[k]==value else ''}}>{{label}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    <button>保存默认状态</button>
+  </form>
+  <p class="compact-note">这里只影响列表默认显示，不删除游戏，也不会改变市场总览统计口径。</p>
+</section>
+
+<section id="logs-panel"><h3>采集日志（{{zone_label()}}）</h3>
+  <pre id="logs"></pre>
+</section>
+</div>
+
+<script>
+document.querySelector('#scope').onchange=function(){for(let n of ['min_players','max_players']){let e=this.form.elements[n];e.disabled=this.value==='new';}};
+async function pickToday(){let d=await(await fetch('/status')).json();document.getElementById('collectday').value=d.beijing_date;refresh()}
+function shiftDay(n){let e=document.getElementById('collectday');let d=new Date((e.value||'{{today}}')+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);e.value=d.toISOString().slice(0,10);refresh()}
+document.getElementById('collectday').onchange=refresh;
+function runLabel(x){return ({running:'运行中',complete:'完成',partial:'部分完成/有异常',failed:'失败',stopped:'已停止',interrupted:'中断'})[x]||'旧记录'}
+function renderHistory(d){let body=document.querySelector('#autoHistory');body.replaceChildren();let list=d.recent_auto||[];if(!list.length){let row=body.insertRow();let cell=row.insertCell();cell.colSpan=5;cell.textContent='尚无新版自动任务记录';}for(let r of list){let row=body.insertRow();for(let v of [r.task_name||'—',(({all:'全部动态',details:'资料/状态',players:'在线人数',reviews:'评价',followers:'关注人数',reviews_followers:'评价及关注'})[r.metric]||r.metric||'—')+' · '+(r.target_begin?(r.target_begin+' 至 '+r.target_end+' ('+(r.task_zone_label||'原时区')+')'):'按规则筛选')+' · '+(r.workers||0)+'线程',r.ts+' → '+(r.finished||'运行中'),runLabel(r.result),(r.summary||'').split('\n')[0]])row.insertCell().textContent=v;}for(let e of document.querySelectorAll('[data-rule-history]')){let a=(d.rule_history||{})[e.dataset.ruleHistory]||[];e.textContent=a.length?a.map(r=>r.ts+' → '+(r.finished||'运行中')+' | '+runLabel(r.result)+' | '+(r.trigger==='auto'?'自动':'手动')+'\n'+(r.summary||'').split('\n')[0]).join('\n\n'):'暂无记录';}}
+let first=true, polling=false;
+async function refresh(){
+ if(polling)return;polling=true;try{
+ let d=await(await fetch('/status?day='+encodeURIComponent(document.getElementById('collectday').value))).json();
+ document.querySelector('#counts').textContent='今日已收录新品 '+(d.today_count??0)+' 款；本次发现候选 '+(d.status.discovered??0)+' 款；所选日期已发售 '+(d.selected_count??0)+' 款；所选日期预计发售 '+(d.selected_upcoming??0)+' 款。';
+ document.querySelector('#taskidentity').textContent='当前/最近任务：'+(d.status.task_name||'尚未执行')+' ｜ '+(d.status.trigger==='auto'?'自动':d.status.trigger==='manual_rule'?'手动执行规则':'手动')+' ｜ '+(d.status.workers??'—')+' 线程'+(d.status.target_begin?' ｜ 发售范围 '+d.status.target_begin+' 至 '+d.status.target_end:'');
+ let disc=d.today_discovery;
+ document.querySelector('#discoveryinfo').textContent='今日新品发现：'+(disc?disc.ts+' · '+(disc.task_name||'')+' · '+runLabel(disc.result)+' · '+(disc.summary||'').split('\n')[0]:'尚未执行（其他动态任务不等于新品发现）')+(d.today_count===0?' ｜ 若预计发售数量不为 0，仍需等待 Steam 确认上线或重新核验。':'');
+ document.querySelector('#times').textContent='开始：'+(d.status.started||'—')+' ｜ 结束：'+(d.status.finished||'—')+' ｜ 当前展示时区：'+d.zone;
+ document.querySelector('#miniDay').textContent=d.status.day||(d.status.target_begin||'其他任务');
+ document.querySelector('#miniTodayCount').textContent=(d.today_count??0)+' 款';
+ document.querySelector('#miniSelectedCount').textContent=(d.selected_count??0)+' / '+(d.selected_upcoming??0);
+ document.querySelector('#miniDiscovered').textContent=(d.status.discovered??0)+' 款';
+ renderHistory(d);
+ document.querySelector('#progress').textContent=d.status.message+' '+d.status.done+'/'+d.status.total;
+
+
+
+ document.querySelector('#stopbtn').disabled=!(d.status.running||d.queue_running)||d.auto_hold;
+ document.querySelector('#resumeform').hidden=!d.auto_hold;
+ let logs=d.status.errors||[];
+ document.querySelector('#missinglog').textContent=logs.filter(x=>x.includes('[数据未知/未识别]')).join('\n')||'无';
+ document.querySelector('#liveerrors').textContent=logs.filter(x=>!x.includes('[数据未知/未识别]')).join('\n')||'无';
+ let c=d.status.issue_counts||{};
+ document.querySelector('#issuecounts').textContent='指标级提示：数据未知/未识别 '+(c.unavailable||0)+' ｜ 待重试 '+(c.retry||0)+' ｜ 接口异常 '+(c.error||0)+'（与游戏数分开统计）｜ 自动重试 '+(d.status.auto_retries||0)+' ｜ 发现异常 '+(d.status.discovery_errors||0);
+ for(let k of ['success','partial','unavailable','retry','failed','skipped'])document.querySelector('#stat-'+k).textContent=d.status[k]||0;
+ document.querySelector('#speedInfo').textContent=(d.status.speed||0)+' 款/分钟 ｜ 预计剩余 '+(d.status.eta==null?'—':Math.ceil(d.status.eta/60)+' 分钟');
+ let pot=d.potential||{}, last=pot.last, ps=document.querySelector('#potStatus');ps.dataset.state=last?.state||'';
+ ps.textContent=pot.refreshing?'正在使用本地数据重新评估…':last?({updated:'自动评估成功',unchanged:'已检查 · 无需重算',failed:'自动评估失败'}[last.state]||last.state):'尚无今日采集联动记录';
+ document.querySelector('#potDetail').textContent=(pot.created?'最近日报 '+pot.created+' ｜ ':'尚无今日日报 ｜ ')+(last?(last.task+' · '+last.display_finished+' · '+last.message):'完成采集后自动检查');
+ let b=document.querySelector('#bar');b.max=d.status.total||1;b.value=d.status.done;
+ document.querySelector('#logs').textContent=d.runs.map(r=>r.ts+' → '+(r.finished||'运行中')+'\n'+r.summary).join('\n\n');
+ if(first){first=false}
+ }catch(e){document.querySelector('#speedInfo').textContent='状态读取失败，稍后自动重试';}finally{polling=false}
+}
+refresh();setInterval(refresh,2000);
+</script>
+{% else %}{% if v=='hot' %}<section><h2>当日新品热门榜 · {{request.args.get('begin') or today}}</h2><p>默认按累计评价数降序；点击列名切换排序。仅显示开始日期（默认所选时区今日）发售的游戏，指标为最近有效采样。</p></section>{% endif %}{% if v in ['new','cn','hot','overview'] %}<section><h2>{{focus_stats.day}} · 发售状态</h2><p>已发售 <b>{{focus_stats.cn_released if v=='cn' else focus_stats.released}}</b> 款 · 预计发售 <b>{{focus_stats.cn_upcoming if v=='cn' else focus_stats.upcoming}}</b> 款（本地已收录{% if v=='cn' %}，仅简中{% endif %}） · <a href="{{url_for('home',view='upcoming',begin=focus_stats.day,end=focus_stats.day,lang='cn' if v=='cn' else '')}}">查看预计发售 →</a> · <a href="{{url_for('home',view='settings',day=focus_stats.day)}}">增量发现 / 核验上线 →</a></p><p>发售日与采样日统一按所选时区；无时间戳的游戏保留 Steam 原日期。预计发售不等于已上线。若当前已发售为0，不代表当天没有新游戏计划上线。</p></section>{% endif %}{% if v=='overview' %}<div class="cards">{% for n,num,params in stats %}<a class="metric" href="{{url_for('home',**params)}}"><small>{{n}}</small><strong>{{num}}</strong><span>查看游戏 →</span></a>{% endfor %}</div>{% endif %}<section><form method="get" class="filters"><input type="hidden" name="view" value="{{v}}"><input type="hidden" name="field" value="{{request.args.get('field','genres')}}"><input type="hidden" name="group" value="{{request.args.get('group','')}}"><input name="q" placeholder="游戏名称 / AppID" value="{{request.args.get('q','')}}"><label>发售日期 <input type="date" name="begin" value="{{request.args.get('begin',today if v=='hot' else '')}}"> 至 <input type="date" name="end" value="{{request.args.get('end','')}}"></label>{% if v in ['overview','all'] %}<label>发售状态 <select name="release_status" onchange="this.form.submit()">{% for k,n in [('all','全部'),('released','已发售'),('upcoming','预计发售')] %}<option value="{{k}}" {{'selected' if release_status==k else ''}}>{{n}}</option>{% endfor %}</select></label>{% endif %}<select name="lang">{% for k,n in [('','全部语言'),('cn','支持简中'),('no','无简中')] %}<option value="{{k}}" {{'selected' if request.args.get('lang','')==k else ''}}>{{n}}</option>{% endfor %}</select><select name="sort">{% for k,n in [('released','发售日期 / 时间'),('reviews','评价数'),('players','在线人数'),('growth','评价增量'),('cnreviews','简中评价'),('cnshare','简中占比'),('rate','好评率'),('price','价格')] %}<option value="{{k}}" {{'selected' if request.args.get('sort', 'reviews' if v in ['hot','opportunity'] else 'released')==k else ''}}>{{n}}</option>{% endfor %}</select><select name="dir" aria-label="排序方向"><option value="desc" {{'selected' if request.args.get('dir','desc')!='asc' else ''}}>降序（最新优先）</option><option value="asc" {{'selected' if request.args.get('dir')=='asc' else ''}}>升序（最早优先）</option></select><button>筛选</button><a class="btn secondary" href="{{url_for('export',**dict(request.args.to_dict(),view=v))}}">导出 Excel</a></form><div class="quick">{% for n,d in ([('今日',0)] if v=='hot' else [('今日',0),('近2天',1),('近7天',6),('近30天',29),('近90天',89)]) %}<a href="#" onclick="let f=this.closest('section').querySelector('form');let t=new Date('{{today}}T00:00:00Z');let fmt=x=>x.toISOString().slice(0,10);f.end.value=fmt(t);t.setUTCDate(t.getUTCDate()-{{d}});f.begin.value=fmt(t);f.submit();return false">{{n}}</a>{% endfor %}<a href="/?view={{v}}">清除筛选</a>{% if v in ['overview','all'] %}<form method="post" action="/release-default" style="display:inline-block"><input type="hidden" name="{{v}}" value="{{release_status}}"><input type="hidden" name="return_view" value="{{v}}"><button class="secondary">设为默认状态</button></form>{% endif %}</div></section>{% if v=='developers' %}<section><h2>添加开发商（Steam 验证）</h2><form method="post" action="/developers/add"><input name="link" type="url" required placeholder="旗下游戏 Steam 官方链接"><input name="name" placeholder="多开发商时填准确名称"><button>验证并添加</button></form></section>{% endif %}{% if v=='publishers' %}<section><h2>添加发行商（Steam 验证）</h2><form method="post" action="/publishers/add"><input name="link" type="url" required placeholder="Steam 游戏或发行商主页链接" style="min-width:360px"><input name="name" placeholder="准确发行商名称（主页必填）"><button>验证并添加</button></form><p>推荐输入旗下任意游戏的 Steam 商店链接，可自动识别官方发行商。</p></section>{% endif %}{% if groups or v in ['publishers','developers'] %}<section{% if v in ['publishers','developers'] %} id="company-groups177" data-company-sync{% endif %}><h2>分类统计 · 点击查看游戏</h2><div class="scroll"><table><tr><th>分类</th><th>游戏数</th><th>简中数</th><th>当前评价中位数</th></tr>{% for g,n,c,m in groups %}<tr><td>{% if v=='publishers' %}<a href="{{url_for('publisher_page',name=g,release_status='all',q=request.args.get('q',''),begin=request.args.get('begin',''),end=request.args.get('end',''),lang=request.args.get('lang',''))}}">{{g}}</a>{% elif v=='developers' %}<a href="{{url_for('developer_page',name=g,release_status='all',q=request.args.get('q',''),begin=request.args.get('begin',''),end=request.args.get('end',''),lang=request.args.get('lang',''))}}">{{g}}</a>{% elif v=='reports' %}<a href="{{url_for('home',view='all',begin=g,end=g)}}">{{g}}</a>{% else %}<a href="{{url_for('home',view='all',field=v,group=g,begin=request.args.get('begin',''),end=request.args.get('end',''),lang=request.args.get('lang',''))}}">{{g|zh_tags if v in ['tags','genres'] else g}}</a>{% endif %}</td><td>{{n}} <span class="mini" style="width:{{100*n/(groups[0][1] or 1)}}px"></span></td><td>{{c}}</td><td>{{m if m is not none else '—'}}</td></tr>{% endfor %}</table></div></section>{% endif %}<section{% if v in ['publishers','developers'] %} id="company-list177" data-company-sync{% endif %}><h2>游戏列表 <small>{{total}} 款 · 第 {{page}} 页</small></h2>{% if not items %}<p class="empty">暂无符合条件的已收录数据。{% if v in ['new','hot','cn'] %} 若已执行动态刷新，仍需完成新品发现并确认预计发售游戏实际上线。<a href="/?view=settings&day={{request.args.get('begin') or today}}">前往指定日期完整采集 →</a>{% else %}请检查筛选条件或前往采集管理。{% endif %}</p>{% endif %}<div class="scroll"><table><thead><tr>{% for k,n in [('name','游戏 / 封面'),('released','发售日期 / 时间'),('cn','简中'),('price','¥ CNY'),('reviews','评价'),('rate','好评率'),('cnreviews','简中评价'),('cnshare','简中占比'),('players','在线'),('growth','评价增量'),('followers','关注'),('sampled','最近采样'),('hotrank','新品榜'),('sellrank','热销榜')] %}<th><a href="{{url_for('home',**dict(request.args.to_dict(),sort=k,dir='asc' if request.args.get('sort', 'reviews' if v=='hot' else 'released')==k and request.args.get('dir','desc')=='desc' else 'desc',page=1))}}">{{n}} {{('↑' if request.args.get('dir')=='asc' else '↓') if request.args.get('sort','reviews' if v=='hot' else 'released')==k else '↕'}}</a></th>{% endfor %}</tr></thead><tbody>{% for g in items %}<tr><td><a class="game" href="/game/{{g.id}}"><img loading="lazy" src="{{g.cover}}" onerror="this.style.visibility='hidden'"><span><b>{{g.name}}</b><small>{{g.english}} · {{g.id}}</small><small>{{g.genres|zh_tags}}</small></span></a></td><td>{{g.released}}{% if g.release_utc %}<small>{{g.release_utc|release_time}}</small>{% else %}<small>原日期 · 时刻未知</small>{% endif %}<small>{{'预计发售' if g.upcoming else '已发售'}}</small></td><td><span class="{{'yes' if g.cn else 'muted'}}">{{'支持' if g.cn else '否'}}</span></td>{% for k in ['price','reviews','rate','cnreviews','cnshare','players','growth','followers','sampled','hotrank','sellrank'] %}<td>{{(g[k]|localtime if k=='sampled' else g[k]) if g[k] is not none else '—'}}{% if k in ['rate','cnshare'] and g[k] is not none %}%{% endif %}{% if k=='players' %}<small>{{g.players_ts|localtime or ''}}</small>{% elif k=='reviews' %}<small>{{g.reviews_ts|localtime or ''}}</small>{% elif k=='cnreviews' %}<small>{{g.cnreviews_ts|localtime or ''}}</small>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div><div class="quick">{% if page>1 %}<a href="{{url_for('home',**dict(request.args.to_dict(),page=page-1))}}">上一页</a>{% endif %}{% if total>page*50 %}<a href="{{url_for('home',**dict(request.args.to_dict(),page=page+1))}}">下一页</a>{% endif %}</div></section><p class="muted">数据来自 Steam 公开接口与商店搜索；评价与在线为各指标最近有效采样值，时间可能不同，非实时刷新。— 表示未获取，不等于0。历史日期筛选为所选时区发售日期，不代表当日历史快照。</p>{% endif %}{% endblock %}

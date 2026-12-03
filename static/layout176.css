@@ -1,0 +1,33 @@
+/* V1.7.6: shared scroll layout, without changing collectors or report data. */
+main{min-width:0;display:block;overflow:visible}
+main>header:first-of-type{position:sticky;top:0;z-index:60;background:#101722;backdrop-filter:none;gap:12px;min-width:0;box-shadow:0 5px 8px #10172280}
+main>header:first-of-type>div{min-width:0;overflow-wrap:anywhere}
+main>header:first-of-type h1{overflow-wrap:anywhere}
+main>header:first-of-type .btn{white-space:nowrap}
+main section,main .scroll{min-width:0;max-width:100%}
+.radar-table-wrap{max-width:100%;overflow-x:auto;overflow-y:hidden;position:relative;isolation:isolate}
+.radar-table-wrap table{border-collapse:separate;border-spacing:0}
+.radar-sticky-head{position:relative;z-index:4;transform:translateY(var(--radar-head-y,0px))}
+.radar-sticky-head>th{background:#192a3d;box-shadow:0 1px 0 #40536b;position:relative}
+.radar-sticky-group{position:relative;z-index:3;transform:translateY(var(--radar-group-y,0px))}
+.radar-sticky-group>td{background:#23384d!important;box-shadow:0 1px 0 #40536b}
+.radar-age-label{display:inline-block;position:sticky;left:12px}
+.radar-mobile-bar,#radar-nav-backdrop{display:none}
+@media(max-width:1000px){
+ body{display:block}
+ main{margin-left:0;width:100%;padding:60px 14px 16px}
+ .radar-mobile-bar{display:flex;position:fixed;inset:0 0 auto;height:48px;z-index:85;align-items:center;gap:14px;padding:6px 14px;background:#151f2e;border-bottom:1px solid #2b3c50;color:#8dc2ff;font-weight:600}
+ .radar-mobile-bar button{padding:5px 10px;font-size:13px;min-height:32px;background:#24374e;border-color:#364c65}
+ main>header:first-of-type{top:48px;padding:6px 0 12px;margin:0 0 16px}
+ main>header:first-of-type h1{font-size:21px}
+ main>header:first-of-type .btn{font-size:12px;padding:7px 9px}
+ aside#radar-navigation{width:min(260px,84vw);position:fixed;inset:0 auto 0 0;z-index:110;visibility:hidden;transform:translateX(-100%);transition:transform .16s ease,visibility .16s;box-shadow:5px 0 22px #0005}
+ body.radar-nav-open aside#radar-navigation{visibility:visible;transform:translateX(0)}
+ body.radar-nav-open #radar-nav-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:105;width:100%;height:100%;padding:0;border:0;border-radius:0;background:#0009}
+ .detail{flex-wrap:wrap}.detail>img{width:min(100%,360px)}
+ .quick{flex-wrap:wrap;gap:8px 14px}
+}
+@media(max-width:560px){main{padding-left:9px;padding-right:9px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}section,.metric{padding:12px}main>header:first-of-type small{font-size:11px}main>header:first-of-type h1{font-size:19px}.game{min-width:215px}.game img{width:90px;height:42px}main>header:first-of-type img{max-width:42px;max-height:42px}}
+@media(prefers-reduced-motion:reduce){aside#radar-navigation{transition:none}}
+/* The script supplies the actual fixed-header height as scroll-padding. */
+section[id],h1,h2{scroll-margin-top:0}
