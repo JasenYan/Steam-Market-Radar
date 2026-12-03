@@ -45,3 +45,5 @@ python app.py
 ## GitHub 发布
 
 建议先创建 Private 仓库 `SteamMarketRadar`，上传此完整源码而非多个补丁压缩包。`.gitignore` 已排除数据库目录、虚拟环境、日志和常见密钥文件。提交前仍需确认没有个人数据。若决定开源，请先确定许可证。
+
+日常采集、指标解读和失败恢复见[中文操作手册](user-guide.md)。当前私有仓库为 `JasenYan/Steam-Market-Radar`。

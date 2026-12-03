@@ -19,7 +19,7 @@
 4. 在「采集与设置」确认时区、执行一次「增量发现 / 核验上线」，再配置自动规则。
 5. 需要自动启动时，先退出手动启动的程序，再双击 `enable_autostart.bat`。任务在当前 Windows 用户登录后运行。以后可双击 `restart.bat` 重启。
 
-详细操作见 [使用手册](docs/使用手册.md)、[安装与自动启动](docs/安装与自动启动.md) 和 [更新记录](docs/changes/)。
+详细操作见 [使用手册](docs/user-guide.md)、[安装与自动启动](docs/install-autostart.md) 和 [更新记录](docs/changes/)。
 
 ## 数据与安全
 
