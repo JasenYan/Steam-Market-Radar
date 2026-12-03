@@ -33,3 +33,29 @@ def daily_anomalies(metrics, previous_average, reviews, players, anchor, exact_r
         if (growth >= 100 and average <= 20) or (average >= 500 and growth <= 3):
             reasons.append(f"评价与在线差异显著 · 约 24 小时新增评价 {growth:g}，均在线 {average:.1f}")
     return reasons
+
+def short_online_drop(history, anchor):
+    """Require two high samples followed by two low samples within three hours."""
+    points = [
+        row for row in history
+        if row["players"] is not None and row["players"] >= 0
+        and anchor - timedelta(hours=4) <= row["_time"] <= anchor
+    ]
+    if len(points) < 4:
+        return None
+    before, high, low, latest = points[-4:]
+    if (
+        anchor - latest["_time"] > timedelta(hours=2)
+        or latest["_time"] - before["_time"] > timedelta(hours=3)
+        or high["_time"] - before["_time"] < timedelta(minutes=15)
+        or latest["_time"] - low["_time"] < timedelta(minutes=15)
+    ):
+        return None
+    baseline = min(before["players"], high["players"])
+    remaining = max(low["players"], latest["players"])
+    if baseline - remaining >= 100 and remaining <= baseline * 0.20:
+        return (
+            f"在线短时骤降 · 连续两次由至少 {baseline} 人降至至多 {remaining} 人"
+            f"（下降 {1 - remaining / baseline:.0%}）"
+        )
+    return None
