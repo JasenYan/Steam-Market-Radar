@@ -5,6 +5,7 @@ from collections import defaultdict
 import potential20 as model
 from release_sort178 import release_order
 import potential22 as watchmodel
+from radar_anomalies import daily_anomalies
 
 PRESETS=[('today_new','今日新品发现','all',120,None,None,None,1),('future','未来7天新品发现','followers',1440,None,None,None,1),('due','到期未发售复核','details',360,None,None,None,1),('released','高热度在线更新','players',30,1000,None,None,0),('released','中热度在线更新','players',120,100,999,None,0),('released','低热度在线更新','players',360,0,99,None,0),('recent7','最近7天新品动态刷新','all',360,None,None,None,1),('recent30','最近8–30天新品动态刷新','all',1440,None,None,None,0),('upcoming','即将发售关注更新','followers',1440,None,None,None,1),('missing_followers','关注数缺失补采','followers',1440,None,None,None,0),('watch','竞品动态刷新','all',120,None,None,None,0),('potential_daily','每日潜力游戏评估','all',1440,None,None,'23:30',1),('potential_weekly','每周潜力游戏复核','all',10080,None,None,'09:00',1)]
 EVAL_LOCK=threading.RLock()
@@ -213,7 +214,7 @@ def _evaluate_daily(day,force=False):
  with db() as c:
   existing=c.execute('SELECT * FROM potential_runs WHERE period=? AND day=? AND zone=?',('daily',day,zone)).fetchone()
   input_rev=c.execute('SELECT rev FROM potential_input_revision WHERE id=1').fetchone()[0]
-  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1780,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
+  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1781,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
   if existing:
    if not live:return False
    if not force and json.loads(existing['config'])==stored_cfg:return False
@@ -276,6 +277,7 @@ def _evaluate_daily(day,force=False):
    wall=dt.datetime.combine(dt.date.fromisoformat(g['released']),dt.time());release=wall.replace(tzinfo=dt.timezone.utc)
    for _ in range(3):release+=wall-chosen_time(release.isoformat()).replace(tzinfo=None)
   m.update(release_hours=max(0,(anchor-release).total_seconds()/3600),**watchmodel.launch_evidence(h,release,anchor),**watchmodel.stable_evidence(h,release,anchor))
+  m['data_anomalies']=daily_anomalies(m,prev_avg,r,p,anchor,bool(g.get('release_utc')))
   metrics.append(m)
  if not metrics and not existing and not live:return False
  for m in metrics:
