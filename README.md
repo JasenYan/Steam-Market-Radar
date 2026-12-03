@@ -49,4 +49,16 @@ disable_autostart.bat    移除计划任务
 
 ## 发布说明
 
-业务源码来自 V1.7.8 补丁，补齐原始安装包依赖并新增 Windows 自启配置和使用文档。未重新设计评分或采集算法。未进行 Windows 实机、完整服务及 Steam 联网验收。未指定开源许可证；请在公开发布前由项目所有者确认授权方式。
+业务源码来自 V1.7.8 补丁，补齐原始安装包依赖并新增 Windows 自启配置和使用文档。未重新设计评分或采集算法。未进行 Windows 实机、完整服务及 Steam 联网验收。
+
+## 许可协议
+
+Steam Market Radar 的原创源码与文档采用 [Creative Commons 署名—非商业性使用 4.0 国际许可协议（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)。
+
+- **非商业使用**：可以出于非商业目的使用、复制、分享和修改本项目，也可以发布修改版。本许可不授权任何形式的商业使用。
+- **署名与链接**：发布或再分发原版或修改版时，请注明原作者 **JasenYan**，保留原有署名与许可声明，并附上[原项目链接](https://github.com/JasenYan/Steam-Market-Radar)及[许可协议链接](https://creativecommons.org/licenses/by-nc/4.0/)。
+- **修改说明**：如有修改，请明确标注并保留已有修改说明。署名不得暗示原作者认可或为再发布版本背书。
+
+署名示例：基于 JasenYan 的 [Steam Market Radar](https://github.com/JasenYan/Steam-Market-Radar)，采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，本版本已修改。
+
+第三方依赖适用其各自的许可证。本项目许可的完整条款见 [Creative Commons 法律文本](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en)。
