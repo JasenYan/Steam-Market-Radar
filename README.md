@@ -51,6 +51,8 @@ disable_autostart.bat    移除计划任务
 
 业务源码来自 V1.7.8 补丁，补齐原始安装包依赖并新增 Windows 自启配置和使用文档。未重新设计评分或采集算法。未进行 Windows 实机、完整服务及 Steam 联网验收。
 
+本项目使用 AI 工具辅助创作，所有调试和优化工作均由人工参与完成。
+
 ## 许可协议
 
 Steam Market Radar 的原创源码与文档采用 [Creative Commons 署名—非商业性使用 4.0 国际许可协议（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)。
