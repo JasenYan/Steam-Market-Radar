@@ -5,6 +5,7 @@ from collections import defaultdict
 import potential20 as model
 from release_sort178 import release_order
 import potential22 as watchmodel
+import radar_storage
 from radar_anomalies import daily_anomalies, short_online_drop
 
 PRESETS=[('today_new','今日新品发现','all',120,None,None,None,1),('future','未来7天新品发现','followers',1440,None,None,None,1),('due','到期未发售复核','details',360,None,None,None,1),('released','高热度在线更新','players',30,1000,None,None,0),('released','中热度在线更新','players',120,100,999,None,0),('released','低热度在线更新','players',360,0,99,None,0),('recent7','最近7天新品动态刷新','all',360,None,None,None,1),('recent30','最近8–30天新品动态刷新','all',1440,None,None,None,0),('upcoming','即将发售关注更新','followers',1440,None,None,None,1),('missing_followers','关注数缺失补采','followers',1440,None,None,None,0),('watch','竞品动态刷新','all',120,None,None,None,0),('potential_daily','每日潜力游戏评估','all',1440,None,None,'23:30',1),('potential_weekly','每周潜力游戏复核','all',10080,None,None,'09:00',1)]
@@ -24,6 +25,7 @@ def install(ns):
   CREATE TRIGGER IF NOT EXISTS pot_rev_game_insert AFTER INSERT ON games WHEN NEW.upcoming=0 BEGIN UPDATE potential_input_revision SET rev=rev+1 WHERE id=1; END;
   CREATE TRIGGER IF NOT EXISTS pot_rev_game_update AFTER UPDATE ON games WHEN (OLD.upcoming=0 OR NEW.upcoming=0) AND (OLD.released IS NOT NEW.released OR OLD.upcoming IS NOT NEW.upcoming OR OLD.name IS NOT NEW.name OR OLD.cover IS NOT NEW.cover OR OLD.cn IS NOT NEW.cn OR OLD.free IS NOT NEW.free OR OLD.early IS NOT NEW.early OR OLD.genres IS NOT NEW.genres) BEGIN UPDATE potential_input_revision SET rev=rev+1 WHERE id=1; END;
   """)
+  radar_storage.ensure_tables(c)
   if not c.execute("SELECT 1 FROM settings WHERE key='presets16'").fetchone():
    for scope,name,metric,minutes,lo,hi,at,enabled in PRESETS:
     if not c.execute('SELECT 1 FROM rules WHERE name=?',(name,)).fetchone():c.execute('INSERT INTO rules(name,scope,metric,minutes,min_players,max_players,pages,workers,enabled,at_time,last_run) VALUES (?,?,?,?,?,?,?,6,?,?,?)',(name,scope,metric,minutes,lo,hi,15 if scope=='future' else 5,enabled,at,now() if not at else None))
@@ -308,9 +310,8 @@ def _evaluate_daily(day,force=False):
   reasons='；'.join(LABELS[k]+'表现突出' for k,v in parts.items() if v is not None and v>=75) or '暂无突出分项'
   m['reason']=reasons+'；'+m['stage']
  with db() as c:
+  radar_storage.save_revision(c,day,zone,existing,metrics,now())
   if existing:
-   old=[json.loads(x[0]) for x in c.execute('SELECT payload FROM potential_records WHERE period=? AND day=? AND zone=?',('daily',day,zone))]
-   c.execute('INSERT INTO potential_revisions(day,zone,created,config,payload) VALUES (?,?,?,?,?)',(day,zone,existing['created'],existing['config'],json.dumps(old,ensure_ascii=False)))
    c.execute('DELETE FROM potential_records WHERE period=? AND day=? AND zone=?',('daily',day,zone))
    c.execute('DELETE FROM potential_runs WHERE period=? AND day=? AND zone=?',('daily',day,zone))
   c.execute('INSERT INTO potential_runs VALUES (?,?,?,?,?)',('daily',day,zone,now(),json.dumps(stored_cfg)))
@@ -570,3 +571,4 @@ def run_scheduler():
   try:scheduler_tick()
   except Exception:traceback.print_exc()
   time.sleep(30)
+

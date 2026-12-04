@@ -1,0 +1,22 @@
+<section id="report-storage">
+<h2>日报存储</h2>
+{% set storage=report_storage() %}
+<p>当前模式 <b>{{ '正式日报 + 变化记录' if storage.mode=='compact' else '完整修订（压缩）' }}</b></p>
+<table><thead><tr><th>项目</th><th>用量</th></tr></thead>
+<tbody><tr><td>数据库文件</td><td>{{storage.db}}</td></tr>
+<tr><td>写入日志（WAL）</td><td>{{storage.wal}}</td></tr>
+<tr><td>数据库备份</td><td>{{storage.backups}}</td></tr>
+<tr><td>数据库内可重用空间</td><td>{{storage.reusable}}</td></tr>
+<tr><td>当前正式日报内容</td><td>{{storage.current_size}}</td></tr>
+<tr><td>完整历史修订（{{storage.revisions}} 份）</td><td>{{storage.revision_size}}</td></tr>
+<tr><td>变化记录（{{storage.changes}} 条）</td><td>{{storage.change_size}}</td></tr></tbody></table>
+<p>精简模式保留每天的正式日报，以及入选、退出、等级和异常状态的变化。完整模式保存每次评估的旧日报。切换只影响后续评估。</p>
+{% if storage_admin_enabled %}
+<form id="storage-mode-form" method="post" action="{{url_for('set_report_mode')}}">
+<label>保存方式 <select name="mode"><option value="compact" {{'selected' if storage.mode=='compact'}}>正式日报 + 变化记录</option><option value="full" {{'selected' if storage.mode=='full'}}>完整修订（压缩）</option></select></label>
+<label>管理密钥 <input name="admin_key" type="password" required autocomplete="off" maxlength="128"></label>
+<button>保存</button>
+</form>
+{% endif %}
+</section>
+
