@@ -1,0 +1,16 @@
+{% set timeline=launch_award_timeline(g) if not g.upcoming else [] %}
+{% if timeline %}
+<section aria-labelledby="launch-awards-title">
+<h2 id="launch-awards-title">首发 7 日潜力记录</h2>
+<p class="muted">发售当天起逐日记录。每一天显示该日实际达到的最高档。</p>
+<div class="scroll"><table>
+<thead><tr><th>发售日龄</th><th>日期</th><th>当天状态</th></tr></thead>
+<tbody>
+{% for row in timeline %}
+<tr><td>{{'发售当天' if row.age==0 else '发售后第 ' ~ row.age ~ ' 天'}}</td><td>{{ row.day }}</td>
+<td>{% if row.rank %}<strong style="color:{{ '#ffd88a' if row.rank==2 else '#91e3bd' }}">{{row.state}}</strong>{% else %}<span class="muted">{{row.state}}</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+</section>
+{% endif %}
+

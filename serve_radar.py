@@ -1,6 +1,8 @@
 """Serve Radar on loopback, optionally mounted below a URL prefix."""
 
+import json
 import logging
+import radar_admin
 import os
 import re
 import threading
@@ -36,7 +38,7 @@ class PrefixedTemplateLoader(BaseLoader):
         source, filename, fresh = self.original.get_source(environment, template)
         source = PATH_ATTRIBUTE.sub(lambda m: m[1] + PREFIX + "/", source)
         source = JS_PATH.sub(lambda m: m[1] + PREFIX + m[2], source)
-        if template == "index.html":
+        if template == "index.html" and not ADMIN_ENABLED:
             source = source.replace(
                 '<nav class="settings-nav">',
                 '<p class="muted" role="status">&#27492;&#39029;&#38754;&#20165;&#20379;&#26597;&#30475;&#12290;</p>'
@@ -92,7 +94,25 @@ def refresh_public_report():
 
 
 
+ADMIN_ENABLED = bool(os.environ.get("RADAR_AUTH_DIR") and os.environ.get("RADAR_PUBLIC_ORIGIN"))
+if ADMIN_ENABLED:
+    signed_in, same_origin, deny = radar_admin.install(
+        web, radar.db, os.environ["RADAR_AUTH_DIR"], os.environ["RADAR_PUBLIC_ORIGIN"], PREFIX or "/",
+        json.loads(os.environ.get("RADAR_INITIAL_ADMIN_HASHES", "{}")),
+    )
+web.jinja_env.globals["radar_admin_enabled"] = ADMIN_ENABLED
+
+
 def protect_collection_controls():
+    if ADMIN_ENABLED and request.method == "POST":
+        if request.path in {"/admin/login", "/admin/logout"}:
+            return None
+        if signed_in():
+            if not same_origin():
+                abort(403)
+            return None
+        if request.path != "/potential/run":
+            return deny()
     if request.method == 'POST' and request.path == '/storage/report-mode':
         return set_report_mode()
     if request.method == "POST" and request.path == "/potential/run":
@@ -152,12 +172,18 @@ web.jinja_env.globals["storage_admin_enabled"] = bool(os.environ.get("RADAR_STOR
 
 @web.post("/storage/report-mode")
 def set_report_mode():
+    if ADMIN_ENABLED and signed_in():
+        return save_storage_mode()
     expected = os.environ.get("RADAR_STORAGE_ADMIN_SHA256", "").strip().lower()
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         abort(403)
     supplied = request.form.get("admin_key", "").strip()
     if not compare_digest(sha256(supplied.encode()).hexdigest(), expected):
         return "管理密钥无效。", 403
+    return save_storage_mode()
+
+
+def save_storage_mode():
     value = request.form.get("mode")
     if value not in radar_storage.MODES:
         return "未知保存方式。", 400

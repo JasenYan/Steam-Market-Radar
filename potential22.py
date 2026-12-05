@@ -40,7 +40,10 @@ def classify(m,prev,cfg):
     full=core.classify(m,{},cfg)
     m['full_score']=m.get('score');m['initial_score']=core.early_score(m);m['score_mode']='市场参考评分'
     peak=m.get('launch_peak') or 0;rev=m.get('launch_reviews') or 0;rank=m.get('launch_rank')
-    launch=(peak>=500 and (m.get('launch_online_confirmed') or rev>=20)) or rev>=100 or (rank is not None and rank>=90 and peak>=200 and rev>=20)
+    strong_peak = peak >= 500 and (m.get('launch_online_confirmed') or rev >= 20)
+    strong_rank = rank is not None and rank >= 90 and peak >= 200 and rev >= 20
+    launch = strong_peak or strong_rank
+    voice_only = rev >= 100 and not launch
     hours=m.get('release_hours',999);fresh=bool(m.get('fresh_online'));review_fresh=m.get('reviews') is not None and not m.get('reviews_stale')
     current=m.get('players') or 0;rolling=m.get('peak_players') or 0;avg=m.get('avg_players') or 0;reviews=m.get('reviews') or 0;growth=m.get('growth') or 0
     stable=m.get('stable_days',0)
@@ -50,9 +53,12 @@ def classify(m,prev,cfg):
     bad=full['abnormal'];severe=full['severe'];new=m.get('new_online_today');old=prior.get('state')
     comparable=fresh and new and m.get('online_ratio') is not None and m.get('average_ratio') is not None and m.get('peer_ratio') is not None
     decline=(prior.get('decline_streak') or 0)+1 if bad and new else 0 if comparable else (prior.get('decline_streak') or 0)
-    high=(fresh and stable>=3) or (launch and hours<72 and (fresh or (rev>=100 and review_fresh)))
+    high=(fresh and stable>=3) or (launch and hours<72 and fresh)
     state='高潜力' if high else '潜力' if potential else '观察' if moderate else '未入选'
-    if high:stage='连续3个24小时周期稳定达标' if stable>=3 and fresh else '首发突出 · 持续验证' if launch and hours<72 else '当前市场表现突出'
+    if high and stable>=3 and fresh:stage='连续3个24小时周期稳定达标'
+    elif high and strong_peak:stage=f'首发采样峰值 {peak} 人 · 持续验证'
+    elif high:stage=f'首发同组前10% · 峰值 {peak} 人，评价 {rev} 条'
+    elif potential and voice_only and hours<72:stage=f'首发评价 {rev} 条 · 待在线验证'
     elif potential:stage='连续2个24小时周期达标' if stable>=2 else '在线或评价表现良好'
     elif moderate:stage='中等或偏上 · 持续观察'
     else:stage='尚无足够市场信号'
@@ -62,11 +68,11 @@ def classify(m,prev,cfg):
         state='潜力' if basis=='高潜力' else '观察' if basis in ('潜力','观察') or moderate else '未入选'
         stage='确认异常下降 · 降级至'+state
     elif bad:
-        state=old if old in ('高潜力','潜力') else ('潜力' if potential else '观察')
+        state=old if old in ('高潜力','潜力') and not (old=='高潜力' and voice_only) else ('潜力' if potential else '观察')
         stage='异常回落待复核 · '+str(decline)+'/3'
-    elif not fresh and m.get('players') is not None and old in ('高潜力','潜力') and state!='高潜力':
+    elif not fresh and m.get('players') is not None and old in ('高潜力','潜力') and state!='高潜力' and not (old=='高潜力' and voice_only):
         state=old;stage='沿用此前等级 · 待新在线采样（48h内）'
-    elif full['trend'] in ('自然回落','趋势待验证','回落待核验') and old=='高潜力' and state!='高潜力' and potential:
+    elif full['trend'] in ('自然回落','趋势待验证','回落待核验') and old=='高潜力' and state!='高潜力' and potential and not voice_only:
         state='高潜力';stage=full['trend']+' · 仍达潜力规模，继续验证'
     return dict(full,state=state,stage=stage,high_confirmed=state=='高潜力',candidate=False,qualifies=state in ('高潜力','潜力'),good_streak=stable,decline_streak=decline,grade=None,trend='持续异常下降' if decline>=3 else full['trend'])
 

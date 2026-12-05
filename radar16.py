@@ -5,8 +5,9 @@ from collections import defaultdict
 import potential20 as model
 from release_sort178 import release_order
 import potential22 as watchmodel
+import launch_awards
 import radar_storage
-from radar_anomalies import daily_anomalies, short_online_drop
+from radar_anomalies import daily_anomalies, watch_signals
 
 PRESETS=[('today_new','今日新品发现','all',120,None,None,None,1),('future','未来7天新品发现','followers',1440,None,None,None,1),('due','到期未发售复核','details',360,None,None,None,1),('released','高热度在线更新','players',30,1000,None,None,0),('released','中热度在线更新','players',120,100,999,None,0),('released','低热度在线更新','players',360,0,99,None,0),('recent7','最近7天新品动态刷新','all',360,None,None,None,1),('recent30','最近8–30天新品动态刷新','all',1440,None,None,None,0),('upcoming','即将发售关注更新','followers',1440,None,None,None,1),('missing_followers','关注数缺失补采','followers',1440,None,None,None,0),('watch','竞品动态刷新','all',120,None,None,None,0),('potential_daily','每日潜力游戏评估','all',1440,None,None,'23:30',1),('potential_weekly','每周潜力游戏复核','all',10080,None,None,'09:00',1)]
 EVAL_LOCK=threading.RLock()
@@ -26,6 +27,7 @@ def install(ns):
   CREATE TRIGGER IF NOT EXISTS pot_rev_game_update AFTER UPDATE ON games WHEN (OLD.upcoming=0 OR NEW.upcoming=0) AND (OLD.released IS NOT NEW.released OR OLD.upcoming IS NOT NEW.upcoming OR OLD.name IS NOT NEW.name OR OLD.cover IS NOT NEW.cover OR OLD.cn IS NOT NEW.cn OR OLD.free IS NOT NEW.free OR OLD.early IS NOT NEW.early OR OLD.genres IS NOT NEW.genres) BEGIN UPDATE potential_input_revision SET rev=rev+1 WHERE id=1; END;
   """)
   radar_storage.ensure_tables(c)
+  launch_awards.prepare(c, award_release_day)
   if not c.execute("SELECT 1 FROM settings WHERE key='presets16'").fetchone():
    for scope,name,metric,minutes,lo,hi,at,enabled in PRESETS:
     if not c.execute('SELECT 1 FROM rules WHERE name=?',(name,)).fetchone():c.execute('INSERT INTO rules(name,scope,metric,minutes,min_players,max_players,pages,workers,enabled,at_time,last_run) VALUES (?,?,?,?,?,?,?,6,?,?,?)',(name,scope,metric,minutes,lo,hi,15 if scope=='future' else 5,enabled,at,now() if not at else None))
@@ -52,6 +54,8 @@ def install(ns):
   if not c.execute("SELECT 1 FROM settings WHERE key='discovery167'").fetchone():
    c.execute("UPDATE rules SET last_run=NULL WHERE scope='today_new' AND enabled=1")
    c.execute("INSERT INTO settings VALUES ('discovery167','1')")
+ app.jinja_env.globals['launch_awards']=game_launch_awards
+ app.jinja_env.globals['launch_award_timeline']=game_launch_timeline
  app.add_url_rule('/retry16',view_func=retry_run,methods=['POST']); app.add_url_rule('/followers16',view_func=followers_run,methods=['POST']);app.add_url_rule('/developers/add',view_func=add_developer,methods=['POST']);app.add_url_rule('/developer/refresh',view_func=lambda:refresh_company('developer'),methods=['POST']);app.add_url_rule('/developer/collect',view_func=developer_collect,methods=['POST']);app.add_url_rule('/potential/run',view_func=potential_run,methods=['POST']);app.add_url_rule('/potential/status',view_func=potential_status);app.add_url_rule('/potential/config',view_func=potential_config,methods=['POST']);app.add_url_rule('/potential/export',view_func=potential_export);app.add_url_rule('/rules16/<int:rid>',view_func=rule_run,methods=['POST']);app.add_url_rule('/rules16/<int:rid>/edit',view_func=rule_edit,methods=['POST'])
 
 def follower_count(html):
@@ -178,6 +182,18 @@ def percentile(x,values):
  if x is None or len(values)<5:return None
  return 100*(sum(y<x for y in values)+0.5*sum(y==x for y in values))/len(values)
 def age_bin(n):return 1 if n<=1 else 6
+def award_release_day(released, utc, zone):
+ if utc is None:return released
+ return chosen_time(dt.datetime.fromtimestamp(utc,dt.timezone.utc).isoformat(),zone).date().isoformat()
+
+def game_launch_timeline(game):
+ zone=zone_key()
+ released=award_release_day(game.get('released'),game.get('release_utc'),zone)
+ with db() as c:return launch_awards.timeline(c,game['id'],zone,released,today())
+
+def game_launch_awards(appid):
+ with db() as c:return launch_awards.for_game(c,appid,zone_key())
+
 def within_window(age):return isinstance(age,int) and 0<=age<MAX_RELEASE_DAYS
 def zone_key():return 'America/New_York' if '东部' in zone_label() else 'Asia/Shanghai'
 def day_boundary(day):
@@ -200,6 +216,40 @@ def matched_online(current, previous, anchor):
  if len(shared)<2:return None,len(shared)
  return statistics.median(a[k]/b[k] for k in shared),len(shared)
 
+def promotion_note(m):
+ if m['state'] not in ('潜力','观察','未入选'):return None
+ peak=m.get('launch_peak') or 0
+ reviews=m.get('launch_reviews') or 0
+ rank=m.get('launch_rank')
+ stable=m.get('stable_days') or 0
+ signals=[f"{LABELS[key]} {score:.0f} 分" for key,score in m['parts'].items()
+          if score is not None and score>=70]
+ if reviews>=100:signals.insert(0,f'首发评价 {reviews} 条')
+ if m.get('avg_players') is not None and m['avg_players']>=80:
+  signals.insert(0,f"24 小时均在线 {m['avg_players']:g} 人")
+ if m.get('players') is not None and m['players']>=200:
+  signals.insert(0,f"最近在线 {m['players']} 人")
+ if not signals and (m.get('score') or 0)<60:return None
+ if not signals:signals.append(f"市场参考分 {m['score']:g}")
+ blockers=[]
+ if ('异常' in m['stage'] or '回落' in m['stage']) and '待在线验证' not in m['stage']:
+  blockers.append(m['stage'])
+ if not m.get('fresh_online'):blockers.append('缺少近期有效在线采样')
+ if m.get('release_hours',999)<72:
+  routes=[]
+  if peak<500:routes.append(f'首发采样峰值 {peak} / 500 人' if m.get('launch_peak') is not None else '缺少首发峰值采样')
+  elif not m.get('launch_online_confirmed') and reviews<20:routes.append('首发峰值尚缺重复采样或至少 20 条评价佐证')
+  if peak<200:routes.append('同组晋级还需要首发峰值至少 200 人')
+  if reviews<20:routes.append(f'同组晋级所需首发评价 {reviews} / 20 条')
+  if rank is None:routes.append('同组百分位暂不可用')
+  elif rank<90:routes.append(f'首发同组百分位 {rank:.0f} / 90')
+  if routes:blockers.append('首发通道：'+'；'.join(routes))
+ else:blockers.append('首发晋级观察窗已结束')
+ if stable<3:blockers.append(f'持续通道：有效达标周期 {stable} / 3，每周期 24 小时')
+ if m.get('avg_players') is None and (m.get('coverage') or 0)<75:
+  blockers.append(f"24 小时在线采样覆盖 {m.get('coverage') or 0:g}%，低于 75%")
+ return dict(signals=signals[:3],blockers=blockers)
+
 def transition(m,prev,cfg):
  return watchmodel.classify(m,prev,cfg)
 
@@ -216,7 +266,7 @@ def _evaluate_daily(day,force=False):
  with db() as c:
   existing=c.execute('SELECT * FROM potential_runs WHERE period=? AND day=? AND zone=?',('daily',day,zone)).fetchone()
   input_rev=c.execute('SELECT rev FROM potential_input_revision WHERE id=1').fetchone()[0]
-  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1782,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
+  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1786,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
   if existing:
    if not live:return False
    if not force and json.loads(existing['config'])==stored_cfg:return False
@@ -279,9 +329,8 @@ def _evaluate_daily(day,force=False):
    wall=dt.datetime.combine(dt.date.fromisoformat(g['released']),dt.time());release=wall.replace(tzinfo=dt.timezone.utc)
    for _ in range(3):release+=wall-chosen_time(release.isoformat()).replace(tzinfo=None)
   m.update(release_hours=max(0,(anchor-release).total_seconds()/3600),**watchmodel.launch_evidence(h,release,anchor),**watchmodel.stable_evidence(h,release,anchor))
-  m['data_anomalies']=daily_anomalies(m,prev_avg,r,p,anchor,bool(g.get('release_utc')))
-  short_drop=short_online_drop(h,anchor)
-  if short_drop:m['data_anomalies'].append(short_drop)
+  m['data_anomalies']=daily_anomalies(h,release,anchor)
+  m['review_watch']=watch_signals(h,release,anchor)
   metrics.append(m)
  if not metrics and not existing and not live:return False
  for m in metrics:
@@ -307,9 +356,12 @@ def _evaluate_daily(day,force=False):
   m.update(online_current_score=current,online_peak_score=peak,score=score,heat_score=heat,confidence=weight,parts=parts,subscores=subs,group='75%绝对规模 + 25%同组百分位（≥5样本）；不足时使用绝对规模。趋势为自身同时段及同组校正。',peers=len(broad),algorithm=ALGORITHM)
   m['launch_rank']=watchmodel.launch_rank(m,metrics)
   m.update(transition(m,prev.get(m['id']),cfg))
+  m['promotion_note']=promotion_note(m)
+  if m['review_watch']:m['stage']+=' · '+'；'.join(m['review_watch'])
   reasons='；'.join(LABELS[k]+'表现突出' for k,v in parts.items() if v is not None and v>=75) or '暂无突出分项'
   m['reason']=reasons+'；'+m['stage']
  with db() as c:
+  launch_awards.save(c,zone,day,metrics)
   radar_storage.save_revision(c,day,zone,existing,metrics,now())
   if existing:
    c.execute('DELETE FROM potential_records WHERE period=? AND day=? AND zone=?',('daily',day,zone))
@@ -387,7 +439,7 @@ def potential_data():
  period=request.args.get('period','daily');period=period if period in ('daily','weekly') else 'daily';zone=request.args.get('zone',zone_key());zone=zone if zone in ('Asia/Shanghai','America/New_York') else zone_key()
  with db() as c:
   c.execute('BEGIN')
-  dates=[r[0] for r in c.execute('SELECT day FROM potential_runs WHERE period=? AND zone=? ORDER BY day DESC',(period,zone))];day=request.args.get('day') or (today() if period=='daily' and zone==zone_key() else dates[0] if dates else (dt.date.fromisoformat(week_start(today()))-dt.timedelta(days=7)).isoformat() if period=='weekly' else today());data=[decorate_potential(json.loads(r[0])) for r in c.execute('SELECT payload FROM potential_records WHERE period=? AND zone=? AND day=?',(period,zone,day))];run=c.execute('SELECT * FROM potential_runs WHERE period=? AND day=? AND zone=?',(period,zone,day)).fetchone()
+  dates=[r[0] for r in c.execute('SELECT day FROM potential_runs WHERE period=? AND zone=? ORDER BY day DESC',(period,zone))];day=request.args.get('day') or (today() if period=='daily' and zone==zone_key() else dates[0] if dates else (dt.date.fromisoformat(week_start(today()))-dt.timedelta(days=7)).isoformat() if period=='weekly' else today());data=[decorate_potential(json.loads(r[0])) for r in c.execute('SELECT payload FROM potential_records WHERE period=? AND zone=? AND day=?',(period,zone,day))];run=c.execute('SELECT * FROM potential_runs WHERE period=? AND day=? AND zone=?',(period,day,zone)).fetchone()
   revision=c.execute('SELECT max(revision) FROM potential_revisions WHERE day=? AND zone=?',(day,zone)).fetchone()[0]
   archive_token=(run['created']+':'+str(revision or 0)) if run else ''
  data=[g for g in data if within_window(g.get('age'))]
