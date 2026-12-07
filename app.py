@@ -528,7 +528,9 @@ def game(aid):
   history=[dict(r) for r in c.execute('SELECT * FROM snapshots WHERE id=? ORDER BY ts DESC',(aid,))]
   attempts=[dict(r) for r in c.execute('SELECT ts,metric,issues FROM sample_attempts WHERE id=? ORDER BY seq DESC LIMIT 30',(aid,))]
  for attempt in attempts:attempt['issues']=json.loads(attempt['issues'])
- return render_template('game.html',g=x,history=history,effective=sample_view(history),attempts=attempts,metric_names={'all':'全部动态指标','players':'仅在线人数','reviews':'仅评价','followers':'仅关注人数','reviews_followers':'评价及关注人数'})
+ import sample_history
+ history_days=sample_history.groups(history,set(),sample_history.today().isoformat(),{})
+ return render_template('game.html',history_days=history_days,g=x,history=history,effective=sample_view(history),attempts=attempts,metric_names={'all':'全部动态指标','players':'仅在线人数','reviews':'仅评价','followers':'仅关注人数','reviews_followers':'评价及关注人数'})
 @app.post('/watch/<int:aid>')
 def watch(aid):
  with db() as c:

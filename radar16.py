@@ -264,7 +264,7 @@ def _evaluate_daily(day,force=False):
  with db() as c:
   existing=c.execute('SELECT * FROM potential_runs WHERE period=? AND day=? AND zone=?',('daily',day,zone)).fetchone()
   input_rev=c.execute('SELECT rev FROM potential_input_revision WHERE id=1').fetchone()[0]
-  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1786,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
+  stored_cfg=dict(cfg,_algorithm=ALGORITHM,_effective_revision=1789,_input_rev=input_rev,_hour=anchor.strftime('%Y-%m-%dT%H') if live else None)
   if existing:
    if not live:return False
    if not force and json.loads(existing['config'])==stored_cfg:return False
@@ -622,4 +622,3 @@ def run_scheduler():
   try:scheduler_tick()
   except Exception:traceback.print_exc()
   time.sleep(30)
-
