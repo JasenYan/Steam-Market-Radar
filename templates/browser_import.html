@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% block content %}
+<header><div><h1>浏览器采集</h1></div></header>
+<section><h2>从 Steam 采集</h2>
+<ol><li>将下方「采集到 Radar」拖到浏览器书签栏。</li><li>用本机网络打开 Steam 的开发商或发行商搜索页，点击该书签。</li><li>下载完成后回到此页，选择 JSON 文件预览，再确认入库。</li></ol>
+<a class="btn" href="{{ bookmark }}">采集到 Radar</a>
+<a class="btn secondary" href="https://store.steampowered.com/search/?publisher=LazzyCat" target="_blank" rel="noopener">打开 Steam 示例</a>
+</section>
+<section><h2>导入采集结果</h2>
+<form method="post" action="{{url_for('browser_import')}}" enctype="multipart/form-data"><label>采集文件 <input type="file" name="bundle" accept=".json,application/json" required></label><button>预览</button></form>
+{% if error %}<p role="alert">{{error}}</p>{% endif %}
+<p id="steam-import-status" role="status" aria-live="polite">{{message}}</p><ul id="steam-import-results">{% for item in outcomes %}<li><a href="{{item.href}}">{{item.name}}</a> · {{ "已新增" if item.added else "库中已有" }}</li>{% endfor %}</ul>
+{% if entries %}<div class="scroll"><table><thead><tr><th>游戏</th><th>AppID</th><th>发售状态</th></tr></thead><tbody>
+{% for g in entries %}<tr><td>{{g.name}}</td><td>{{g.id}}</td><td>{{'即将发售' if g.upcoming else '已发售'}} · {{g.released or '日期待定'}}</td></tr>{% endfor %}
+</tbody></table></div><form id="steam-import-confirm" action="{{url_for('browser_import')}}" method="post"><input type="hidden" name="confirm" value="1"><textarea name="verified_json" hidden>{{raw}}</textarea><button>确认入库</button></form>{% endif %}
+</section><script src="{{url_for('static',filename='steam-import-ui.js',v=2)}}" defer></script>{% endblock %}
+

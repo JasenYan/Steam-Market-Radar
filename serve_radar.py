@@ -21,6 +21,7 @@ from werkzeug.wrappers import Response
 import app as radar
 import radar16
 import radar_storage
+import steam_browser_bundle
 
 PREFIX = os.environ.get("RADAR_URL_PREFIX", "").rstrip("/")
 if PREFIX and not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)+", PREFIX):
@@ -191,6 +192,9 @@ def save_storage_mode():
         radar_storage.set_mode(connection, value)
     return redirect(url_for("home", view="settings", _anchor="report-storage"), 303)
 
+
+
+steam_browser_bundle.install(web, radar)
 
 
 if __name__ == "__main__":
