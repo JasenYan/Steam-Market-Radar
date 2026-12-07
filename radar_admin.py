@@ -3,11 +3,13 @@
 from collections import defaultdict, deque
 from datetime import timedelta
 from pathlib import Path
+from unicodedata import normalize
+import re
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
-from flask import jsonify, redirect, request, session, url_for
+from flask import jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -28,13 +30,13 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
         db.execute("""CREATE TABLE IF NOT EXISTS radar_admin_users(
             username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, activated INTEGER NOT NULL
         )""")
+        if 'role' not in {row[1] for row in db.execute("PRAGMA table_info(radar_admin_users)")}:
+            db.execute("ALTER TABLE radar_admin_users ADD COLUMN role TEXT NOT NULL DEFAULT 'super'")
         for name, password_hash in initial_accounts.items():
             if not db.execute("SELECT 1 FROM radar_admin_users WHERE username=?", (name,)).fetchone():
-                db.execute("INSERT INTO radar_admin_users VALUES (?,?,0)",
+                db.execute("INSERT INTO radar_admin_users(username,password_hash,activated,role) VALUES (?,?,0,'super')",
                            (name, password_hash))
 
-    with database() as db:
-        known_users = {row[0] for row in db.execute('SELECT username FROM radar_admin_users')}
     failures = defaultdict(deque)
     guard = Lock()
 
@@ -62,7 +64,9 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
         name = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         replacement = request.form.get("new_password", "")
-        if name not in known_users or max(len(password), len(replacement)) > 256:
+        with database() as db:
+            exists = db.execute("SELECT 1 FROM radar_admin_users WHERE username=?", (name,)).fetchone()
+        if not exists or max(len(password), len(replacement)) > 256:
             return jsonify(ok=False, message="账号或密码错误。"), 401
         stamp = monotonic()
         with guard:
@@ -73,7 +77,7 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
                 return jsonify(ok=False, message="尝试次数过多，请一分钟后再试。"), 429
             attempts.append(stamp)
         with database() as db:
-            row = db.execute("SELECT password_hash,activated FROM radar_admin_users WHERE username=?", (name,)).fetchone()
+            row = db.execute("SELECT password_hash,activated,role FROM radar_admin_users WHERE username=?", (name,)).fetchone()
             if not row or not check_password_hash(row[0], password):
                 return jsonify(ok=False, message="账号或密码错误。"), 401
             if not row[1]:
@@ -89,6 +93,7 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
         session.clear()
         session.permanent = True
         session["radar_admin"] = name
+        session["radar_role"] = row[2]
         return jsonify(ok=True)
 
     @app.post("/admin/logout")
@@ -106,5 +111,56 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
         return response
 
     app.jinja_env.globals["radar_admin_name"] = lambda: session.get("radar_admin", "")
-    return authenticated, same_origin, deny
+    def role():
+        name = session.get("radar_admin")
+        if not name:
+            return ""
+        with database() as db:
+            row = db.execute("SELECT role FROM radar_admin_users WHERE username=?", (name,)).fetchone()
+        return row[0] if row else ""
 
+    def role_denied():
+        if request.headers.get("Sec-Fetch-Mode") == "navigate" or "text/html" in request.headers.get("Accept", ""):
+            return redirect(url_for("home", view="settings", _anchor="radar-forbidden"), 303)
+        response = jsonify(ok=False, message="此操作仅限超级管理员。")
+        response.headers["X-Radar-Super-Required"] = "1"
+        return response, 403
+
+    def center(message="", status=200):
+        with database() as db:
+            accounts = db.execute("SELECT username,role,activated FROM radar_admin_users ORDER BY role DESC,username").fetchall()
+        return render_template("admin_center.html", accounts=accounts, message=message), status
+
+    @app.get("/admin/center")
+    def radar_admin_center():
+        if not authenticated():
+            return deny()
+        if role() != "super":
+            return role_denied()
+        return center("管理员已添加。" if request.args.get("added") == "1" else "")
+
+    @app.post("/admin/center/accounts")
+    def radar_admin_create():
+        if not authenticated():
+            return deny()
+        if role() != "super" or not same_origin():
+            return role_denied()
+        name = normalize("NFKC", request.form.get("nickname", "").strip())
+        pinyin = request.form.get("pinyin", "").strip().lower()
+        if not 1 <= len(name) <= 5 or not name.isalnum() or not re.fullmatch("[a-z]{1,40}", pinyin):
+            return center("请输入最多 5 个字的昵称和对应的姓名全拼。", 400)
+        hashed = generate_password_hash(pinyin)
+        duplicate = False
+        with database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            names = db.execute("SELECT username FROM radar_admin_users")
+            duplicate = any(normalize("NFKC", row[0]).casefold() == name.casefold() for row in names)
+            if not duplicate:
+                db.execute("INSERT INTO radar_admin_users(username,password_hash,activated,role) VALUES(?,?,0,'collector')",
+                           (name, hashed))
+        if duplicate:
+            return center("该昵称已经使用过，请换一个。", 409)
+        return redirect(url_for("radar_admin_center", added=1), 303)
+
+    app.jinja_env.globals["radar_admin_role"] = role
+    return authenticated, same_origin, deny, role, role_denied

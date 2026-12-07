@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block content %}
+<header><div><h1>管理员中心</h1><small>超级管理员</small></div></header>
+<section><h2>新增管理员</h2>
+<p>昵称最多 5 个字，已使用过的昵称不可再次注册。填写昵称的全拼作为初始密码。</p>
+<form method="post" action="{{ url_for('radar_admin_create') }}">
+<label>昵称 <input name="nickname" maxlength="5" required autocomplete="off"></label>
+<label>昵称全拼 <input name="pinyin" maxlength="40" required pattern="[A-Za-z]{1,40}" autocomplete="off"></label>
+<button>添加管理员</button>
+</form>
+{% if message %}<p role="status">{{ message }}</p>{% endif %}
+</section>
+<section><h2>管理员账号</h2><div class="scroll"><table><thead><tr><th>昵称</th><th>角色</th><th>状态</th></tr></thead><tbody>
+{% for name,role,activated in accounts %}<tr><td>{{name}}</td><td>{{'超级管理员' if role=='super' else '管理员'}}</td><td>{{'已激活' if activated else '待首次改密'}}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

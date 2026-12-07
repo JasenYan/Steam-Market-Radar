@@ -8,6 +8,7 @@
   document.getElementById('radar-admin-open')?.addEventListener('click', show);
   document.getElementById('radar-admin-close').addEventListener('click', () => dialog.close());
   if (location.hash === '#radar-admin-login' && !signedIn) show();
+  if (location.hash === '#radar-forbidden') window.alert('此操作仅限超级管理员。');
 
   window.addEventListener('submit', event => {
     const element = event.target;
@@ -23,6 +24,7 @@
   window.fetch = async (...args) => {
     const response = await originalFetch(...args);
     if (response.headers.get('X-Radar-Admin-Required') === '1') show();
+    if (response.headers.get('X-Radar-Super-Required') === '1') window.alert('此操作仅限超级管理员。');
     return response;
   };
 
@@ -49,4 +51,3 @@
     if (response.ok) window.location.reload();
   });
 })();
-

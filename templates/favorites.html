@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block content %}
+<header><div><h1>我的收藏</h1><p class="muted">默认收藏夹 · {{ games|length }}{% if limit %} / {{ limit }}{% endif %} 款</p></div></header>
+<section>
+  <p class="muted">每天北京时间 00:00 开始排队刷新。中国区折扣在采集完成后显示。</p>
+  {% if request.args.get('favorite') == 'removed' %}<p role="status">已移出收藏。</p>{% endif %}
+  {% if games %}
+  <div class="scroll"><table>
+    <thead><tr><th>游戏</th><th>中国区价格</th><th>折扣</th><th>在线人数</th><th>评价数</th><th>操作</th></tr></thead>
+    <tbody>{% for g in games %}
+      <tr>
+        <td><a href="{{url_for('game',aid=g.aid)}}">{{g.name}}</a></td>
+        <td>{{ ('¥%.2f'|format(g.price)) if g.price_ok else '—' }}</td>
+        <td>{% if g.discount %}<strong style="color:#ffcb76">折扣 −{{g.discount}}%</strong>{% elif g.price_ok %}暂无折扣{% elif g.checked %}价格暂未取得{% else %}待刷新{% endif %}</td>
+        <td>{{ g.players if g.players is not none else '—' }}</td>
+        <td>{{ g.reviews if g.reviews is not none else '—' }}</td>
+        <td><form method="post" action="{{url_for('change_favorite',aid=g.aid)}}"><button name="action" value="remove">移出收藏</button></form></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>收藏夹为空。打开游戏详情页即可添加。</p>{% endif %}
+</section>
+{% endblock %}

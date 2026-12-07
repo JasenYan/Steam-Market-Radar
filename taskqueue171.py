@@ -25,6 +25,7 @@ def pending_auto():
  with db() as c:return bool(c.execute("SELECT 1 FROM task_queue171 WHERE state='waiting' AND trigger='auto' LIMIT 1").fetchone())
 
 def describe(path,form):
+ if path=='/internal/favorites-refresh':return '收藏游戏每日刷新 · '+form['day'],None
  rid=None
  if path.startswith('/rules16/'):
   rid=int(path.split('/')[-1]);
@@ -113,7 +114,11 @@ def execute_one():
   if r['zone']!=N['ZONE']:raise ValueError('任务提交时区已改变，请重新提交')
   form=json.loads(r['form']);path=r['path']
   with app.test_request_context(path,method='POST',data=form):
-   if r['trigger']=='auto' and r['rule_id'] is not None:
+   if path=='/internal/favorites-refresh' and r['trigger']=='auto':
+    import app as radar
+    import game_favorites
+    message=game_favorites.refresh(radar,form['day'])
+   elif r['trigger']=='auto' and r['rule_id'] is not None:
     import radar16
     with db() as c:rule=c.execute('SELECT * FROM rules WHERE id=? AND enabled=1',(r['rule_id'],)).fetchone()
     if not rule:state='cancelled';message='自动规则已停用或删除'

@@ -1,0 +1,53 @@
+<section id="steam-company-profile" data-state="{{ steam_profile.state }}" aria-label="Steam 公司主页">
+  {% if steam_profile.homepage %}
+  <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
+    {% if steam_profile.logo %}<img src="{{ steam_profile.logo }}" alt="" width="72" height="72" style="border-radius:10px;object-fit:contain;background:#111925" referrerpolicy="no-referrer">{% endif %}
+    <div style="flex:1 1 220px;min-width:0">
+      <h2>{{ steam_profile.title or name }}</h2>
+      {% if steam_profile.manual %}<p class="muted">手动绑定{% if not steam_profile.title %} · {{ '正在读取 Steam 资料' if steam_profile.state == 'pending' else 'Steam 资料暂未取得' }}{% endif %}</p>{% endif %}
+      {% if steam_profile.description %}<p style="white-space:pre-line;overflow-wrap:anywhere">{{ steam_profile.description }}</p>{% endif %}
+      <a class="btn secondary" href="{{ steam_profile.homepage }}" target="_blank" rel="noopener noreferrer">Steam 主页 ↗</a>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted" role="status">{% if steam_profile.state == 'pending' %}正在查找 Steam 官方主页…{% elif steam_profile.state == 'retry' %}暂时无法核实 Steam 主页，稍后会重试。{% else %}暂未在关联作品中找到可验证的 Steam 主页。{% endif %}</p>
+  {% endif %}
+  {% set binding_notice = request.args.get('homepage_binding') %}
+  {% if binding_notice == 'saved' %}<p role="status">Steam 主页链接已保存。</p>{% endif %}
+  {% if binding_notice == 'invalid' %}<p role="alert">请输入有效的 Steam 开发商、发行商或鉴赏家主页链接。</p>{% endif %}
+  {% if radar_admin_enabled and (not steam_profile.homepage or steam_profile.manual) %}
+  <details{% if binding_notice == 'invalid' %} open{% endif %}>
+    <summary>{{ '修改主页绑定' if steam_profile.manual else '手动绑定 Steam 主页' }}</summary>
+    <form method="post" action="{{ url_for('bind_company_homepage', kind=company_kind) }}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <input type="hidden" name="name" value="{{ name }}">
+      <label for="steam-homepage-link">Steam 主页链接</label>
+      <input id="steam-homepage-link" name="homepage" type="url" required maxlength="500" placeholder="https://store.steampowered.com/publisher/…" value="{{ steam_profile.homepage or '' }}" style="flex:1 1 235px">
+      <button type="submit">保存绑定</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% if steam_profile.state == 'pending' %}
+<script>
+(() => {
+  const card = document.getElementById('steam-company-profile');
+  let attempts = 0;
+  async function update() {
+    try {
+      const response = await fetch(location.href, {cache: 'no-store'});
+      if (response.ok) {
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const next = page.getElementById(card.id);
+        if (next && next.dataset.state !== 'pending' && !card.querySelector('details[open]')) {
+          card.replaceWith(next);
+          return;
+        }
+      }
+    } catch {}
+    if (++attempts < 9) setTimeout(update, 7000);
+    else if (!card.querySelector('details[open]') && card.querySelector('[role=status]')) card.querySelector('[role=status]').textContent = 'Steam 主页仍在核实，稍后刷新页面可查看结果。';
+  }
+  setTimeout(update, 4000);
+})();
+</script>
+{% endif %}

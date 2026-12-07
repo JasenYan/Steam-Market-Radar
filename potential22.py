@@ -28,7 +28,7 @@ def stable_evidence(h,release,anchor):
         if not ok:streak=0;continue
         if i and streak and ratios[i-1] is not None and ratios[i-1]>=.8 and avg>=.8*windows[i-1][0]:streak+=1
         else:streak=1
-    return dict(stable_days=streak,stable_ratios=ratios,stable_averages=[round(w[0],1) if w[0] is not None else None for w in windows])
+    return dict(stable_days=streak,stable_ratios=ratios,stable_averages=[round(w[0],1) if w[0] is not None else None for w in windows], continuation_windows=windows)
 
 def launch_rank(m,all_metrics):
     # Compare same launch calendar day and commercial model; don't rank unknowns.
@@ -74,7 +74,45 @@ def classify(m,prev,cfg):
         state=old;stage='沿用此前等级 · 待新在线采样（48h内）'
     elif full['trend'] in ('自然回落','趋势待验证','回落待核验') and old=='高潜力' and state!='高潜力' and potential and not voice_only:
         state='高潜力';stage=full['trend']+' · 仍达潜力规模，继续验证'
+    state, stage = continuation(m, state, stage, stable)
     return dict(full,state=state,stage=stage,high_confirmed=state=='高潜力',candidate=False,qualifies=state in ('高潜力','潜力'),good_streak=stable,decline_streak=decline,grade=None,trend='持续异常下降' if decline>=3 else full['trend'])
+
+def continuation(m, state, stage, stable):
+    # Full post-release windows only. Preserve the launch-day decision.
+    if m.get('release_hours', 0) < 48:
+        return state, stage
+    windows = m.get('continuation_windows', [])[-2:]
+    covered = len(windows) == 2 and all(avg is not None and coverage >= .75 for avg, coverage, _ in windows)
+    if not covered or not m.get('fresh_online'):
+        return ('潜力', '后续在线覆盖不足 · 高潜力待核验') if state == '高潜力' else (state, stage)
+    growth = (m.get('previous_growth'), m.get('growth'))
+    comparable_reviews = not m.get('reviews_stale') and all(n is not None and n >= 0 for n in growth)
+    avg_pair = [w[0] for w in windows]
+    peak_pair = [w[2] for w in windows]
+    evidence = f'近两段24小时平均在线 {avg_pair[0]:.1f} → {avg_pair[1]:.1f}，采样峰值 {peak_pair[0]} → {peak_pair[1]}'
+    if comparable_reviews:
+        evidence += f'，评价日增量 {growth[0]:g} → {growth[1]:g}'
+    elif any(n is not None and n < 0 for n in growth):
+        evidence += '，评价净减少待核验'
+    else:
+        evidence += '，评价增量待补采'
+    strong_online = (min(avg_pair) >= 150 and avg_pair[-1] >= 200) or (stable >= 3 and avg_pair[-1] >= 80)
+    online_supported = avg_pair[-1] >= 80 or min(avg_pair) >= 60 or min(peak_pair) >= 200
+    review_cliff = comparable_reviews and growth[0] >= 15 and growth[1] <= .2 * growth[0]
+    if strong_online:
+        return '高潜力', '近两段在线规模持续达标 · ' + evidence
+    if online_supported:
+        return '潜力', '在线仍有支撑 · ' + evidence
+    if review_cliff:
+        return '观察', '异常回落 · 在线支撑不足，评价新增较前一窗口下降至少80% · ' + evidence
+    if state == '高潜力':
+        state, stage = '潜力', '首发突出，后续在线待验证'
+    if comparable_reviews and max(avg_pair) < 80 and max(growth) < 10 and state == '潜力':
+        return '观察', '在线规模偏低，评价新增偏少 · ' + evidence
+    if stage.startswith(('确认异常下降','异常回落待复核')):
+        stage = '在线走势待核验'
+    return state, stage + ' · ' + evidence
+
 
 def classify_week(m):
     avg=m.get('avg_players') or 0;peak=m.get('peak_players') or 0;growth=m.get('growth') or 0;delta=m.get('week_growth') or 0;reviews=m.get('reviews') or 0;days=m.get('observed_days') or 0

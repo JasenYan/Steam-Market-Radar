@@ -1,0 +1,16 @@
+<div id="radar-history-chart">
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0">
+    <label for="radar-history-metric">趋势指标</label>
+    <select id="radar-history-metric">
+      <option value="players" selected>在线人数</option>
+      <option value="reviews">评价数</option>
+    </select>
+    <span id="radar-history-legend"></span>
+  </div>
+  <div style="position:relative">
+    <canvas id="radar-history-canvas" tabindex="0" aria-label="历史采样折线图，左右方向键查看采样点" style="width:100%;height:240px;display:block"></canvas>
+    <output id="radar-history-point" hidden style="position:absolute;pointer-events:none;background:#101923;border:1px solid #4c6683;border-radius:6px;padding:7px 10px;white-space:pre-line;color:#eef5ff;font-size:12px;z-index:1"></output>
+  </div>
+  <script id="radar-history-data" type="application/json">[{% for row in history if row.reviews is not none or row.cnreviews is not none or row.players is not none %}{{ [row.ts, row.ts|localtime, row.players, row.reviews, row.cnreviews]|tojson }}{% if not loop.last %},{% endif %}{% endfor %}]</script>
+</div>
+<script src="{{url_for('static',filename='history-chart.js',v=2)}}" defer></script>

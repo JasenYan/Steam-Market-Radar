@@ -1,0 +1,34 @@
+{% set fields = [('reviews','总评价'),('positive','好评数'),('cnreviews','简中评价'),('cnpositive','简中好评'),('players','在线人数'),('followers','关注人数'),('price','价格')] %}
+<style>
+.radar-day-history .sample-grid{display:grid;grid-template-columns:minmax(185px,2.15fr) repeat(7,minmax(70px,1fr));align-items:center;column-gap:10px;padding:8px 10px}
+.radar-day-history .sample-heading{background:#192a3d;color:#b5d5f6;font-weight:600}
+.radar-day-history .sample-day{background:#1b2b3e;border-bottom:1px solid #304459;font-weight:600;list-style:none}
+.radar-day-history summary.sample-day{cursor:pointer}
+.radar-day-history summary.sample-day::-webkit-details-marker{display:none}
+.radar-day-history summary .sample-date::before{content:'▸';display:inline-block;width:14px;color:#a9c9ec}
+.radar-day-history details[open] summary .sample-date::before{content:'▾'}
+.radar-day-history .sample-record{border-bottom:1px solid #273a4e}
+.radar-day-history .sample-record .sample-date{padding-left:14px}
+</style>
+<p class="muted">按北京时间分组。日期行显示各项当天最高值，近 7 天可展开原始采样。</p>
+<div class="radar-day-history scroll">
+  <div style="min-width:745px">
+    <div class="sample-grid sample-heading"><span>日期 / 采样时间</span>{% for key,label in fields %}<span>{{ label }}</span>{% endfor %}</div>
+    {% for group in history_days %}
+      {% set tag = 'div' if group.archived else 'summary' %}
+      {% if not group.archived %}<details{% if group.current %} open{% endif %}>{% endif %}
+      <{{ tag }} class="sample-grid sample-day">
+        <span class="sample-date">{{ group.day }}{% if group.current %} · 今天{% endif %}{% if group.archived %} · 已归档{% endif %}</span>
+        {% for key,label in fields %}<span aria-label="{{ label }}最高值 {{ group.maxima[key] if group.maxima[key] is not none else '暂无' }}">{{ group.maxima[key] if group.maxima[key] is not none else '—' }}</span>{% endfor %}
+      </{{ tag }}>
+      {% if not group.archived %}
+        {% for row in group.rows %}
+          <div class="sample-grid sample-record"><span class="sample-date">{{row.ts|localtime}}</span>{% for key,label in fields %}<span aria-label="{{label}} {{row[key] if row[key] is not none else '暂无'}}">{{row[key] if row[key] is not none else '—'}}</span>{% endfor %}</div>
+        {% endfor %}
+        </details>
+      {% endif %}
+    {% else %}
+      <p class="muted">暂无采样记录。</p>
+    {% endfor %}
+  </div>
+</div>

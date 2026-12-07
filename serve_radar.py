@@ -12,7 +12,7 @@ from hmac import compare_digest
 from threading import Lock
 from time import monotonic
 
-from flask import abort, redirect, request, url_for
+from flask import abort, redirect, request, session, url_for
 from jinja2 import BaseLoader
 from waitress import serve
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
@@ -22,6 +22,8 @@ import app as radar
 import radar16
 import radar_storage
 import steam_browser_bundle
+import game_favorites
+import sample_retention
 
 PREFIX = os.environ.get("RADAR_URL_PREFIX", "").rstrip("/")
 if PREFIX and not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)+", PREFIX):
@@ -97,11 +99,14 @@ def refresh_public_report():
 
 ADMIN_ENABLED = bool(os.environ.get("RADAR_AUTH_DIR") and os.environ.get("RADAR_PUBLIC_ORIGIN"))
 if ADMIN_ENABLED:
-    signed_in, same_origin, deny = radar_admin.install(
+    signed_in, same_origin, deny, role, role_denied = radar_admin.install(
         web, radar.db, os.environ["RADAR_AUTH_DIR"], os.environ["RADAR_PUBLIC_ORIGIN"], PREFIX or "/",
         json.loads(os.environ.get("RADAR_INITIAL_ADMIN_HASHES", "{}")),
     )
 web.jinja_env.globals["radar_admin_enabled"] = ADMIN_ENABLED
+web.config["RADAR_COMPANY_BIND_ENABLED"] = ADMIN_ENABLED
+if ADMIN_ENABLED:
+    game_favorites.install(web, radar, lambda: session.get("radar_admin") if signed_in() else None, role, deny)
 
 
 def protect_collection_controls():
@@ -111,6 +116,9 @@ def protect_collection_controls():
         if signed_in():
             if not same_origin():
                 abort(403)
+            allowed = re.fullmatch(r"/(?:collect|stop|resume-auto|retry16|followers16|favorites/\d+|game/\d+/refresh|queue171/[^/]+/cancel|(?:publisher|developer)/(?:collect|refresh|bind-homepage)|(?:publishers|developers)/add|potential/run|browser-import)", request.path)
+            if role() != "super" and not allowed:
+                return role_denied()
             return None
         if request.path != "/potential/run":
             return deny()
@@ -156,6 +164,9 @@ def serve_radar():
     except Exception:
         logging.exception("Unable to prepare the current potential report")
     radar.taskqueue171.launch()
+    threading.Thread(target=sample_retention.run, args=(radar.db, web.logger), daemon=True).start()
+    if ADMIN_ENABLED:
+        threading.Thread(target=game_favorites.scheduler, args=(radar,), daemon=True).start()
     threading.Thread(target=radar.scheduler, daemon=True).start()
     application = DispatcherMiddleware(Response("Not Found", status=404), {PREFIX: web}) if PREFIX else web
     serve(application, host="127.0.0.1", port=int(os.environ.get("RADAR_PORT", "8765")), threads=8)
@@ -199,4 +210,3 @@ steam_browser_bundle.install(web, radar)
 
 if __name__ == "__main__":
     serve_radar()
-

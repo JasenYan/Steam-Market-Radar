@@ -528,7 +528,15 @@ def game(aid):
   history=[dict(r) for r in c.execute('SELECT * FROM snapshots WHERE id=? ORDER BY ts DESC',(aid,))]
   attempts=[dict(r) for r in c.execute('SELECT ts,metric,issues FROM sample_attempts WHERE id=? ORDER BY seq DESC LIMIT 30',(aid,))]
  for attempt in attempts:attempt['issues']=json.loads(attempt['issues'])
- return render_template('game.html',g=x,history=history,effective=sample_view(history),attempts=attempts,metric_names={'all':'全部动态指标','players':'仅在线人数','reviews':'仅评价','followers':'仅关注人数','reviews_followers':'评价及关注人数'})
+ import sample_history
+ import sample_retention
+ with db() as c:
+  c.execute(sample_retention.SCHEMA)
+  c.execute(sample_retention.MAXIMA_SCHEMA)
+  archived={r[0] for r in c.execute('SELECT day FROM compacted_snapshot_days WHERE id=?',(aid,))}
+  maxima={r['day']:dict(r) for r in c.execute('SELECT * FROM snapshot_day_maxima WHERE id=?',(aid,))}
+ history_days=sample_history.groups(history,archived,sample_history.today().isoformat(),maxima)
+ return render_template('game.html',history_days=history_days,g=x,history=history,effective=sample_view(history),attempts=attempts,metric_names={'all':'全部动态指标','players':'仅在线人数','reviews':'仅评价','followers':'仅关注人数','reviews_followers':'评价及关注人数'})
 @app.post('/watch/<int:aid>')
 def watch(aid):
  with db() as c:
@@ -688,13 +696,36 @@ def company_catalog(kind,name,args,rs):
  items=filtered(all_items,dict(filters,view='all',release_status=selected,sort=sort,dir=direction))
  return dict(items=items,total=len(all_items),cn_total=sum(bool(x['cn']) for x in all_items),released_total=sum(not x['upcoming'] for x in all_items),upcoming_total=sum(bool(x['upcoming']) for x in all_items),release_status=selected,company_filters=filters)
 
+import company_profiles
+
+
+@app.post('/<kind>/bind-homepage')
+def bind_company_homepage(kind):
+ if not app.config.get('RADAR_COMPANY_BIND_ENABLED'):return '此功能需要服务器账号登录',403
+ if kind not in ('developer','publisher'):return '未知公司类型',404
+ name=request.form.get('name','')
+ if not name or len(name)>300:return '未指定公司名称',404
+ with db() as c:
+  known=c.execute('SELECT 1 FROM '+kind+'_registry WHERE name=?',(name,)).fetchone()
+  if not known:
+   known=c.execute("SELECT 1 FROM games WHERE instr(' | ' || "+kind+"s || ' | ', ?) > 0 LIMIT 1",(' | '+name+' | ',)).fetchone()
+ if not known:return '未找到该公司',404
+ saved=company_profiles.bind(db,kind,name,request.form.get('homepage','').strip())
+ return redirect(url_for(kind+'_page',name=name,homepage_binding='saved' if saved else 'invalid',_anchor='steam-company-profile'),303)
+
+
 def company_page(kind):
  name=request.args.get('name','')
  if not name:return ('未指定公司名称',404)
  catalog=company_catalog(kind,name,request.args,rows())
  with db() as c:reg=c.execute('SELECT * FROM '+kind+'_registry WHERE name=?',(name,)).fetchone()
  if not reg and not catalog['total']:return ('未找到该公司',404)
- return render_template(kind+'.html',v=kind+'s',name=name,reg=reg,today=today(),logo=company_logo(kind,name),**catalog)
+ with db() as c:
+  c.execute(company_profiles.SCHEMA)
+  candidates=c.execute("SELECT id FROM games WHERE instr(' | ' || "+kind+"s || ' | ', ?) > 0 ORDER BY released DESC LIMIT 3",(' | '+name+' | ',)).fetchall()
+ aids=tuple(dict.fromkeys(([reg['aid']] if reg and reg['aid'] else [])+[g['id'] for g in candidates]))[:3]
+ profile=company_profiles.manual_profile(db,kind,name,get) or company_profiles.load(db,kind,name,aids,reg['link'] if reg else None,get)
+ return render_template(kind+'.html',v=kind+'s',name=name,reg=reg,today=today(),steam_profile=profile,company_kind=kind,logo=None,**catalog)
 @app.get('/developer')
 def developer_page():return company_page('developer')
 @app.get('/publisher')
