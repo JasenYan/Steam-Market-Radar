@@ -587,7 +587,7 @@ def change_rule(rid,action):
  return redirect('/?view=settings')
 @app.context_processor
 def rule_context():
- with db() as c:rules=[dict(r) for r in c.execute('SELECT * FROM rules ORDER BY id')]
+ with db() as c:rules=[dict(r) for r in c.execute('SELECT * FROM rules ORDER BY enabled DESC,id')]
  return dict(rules=rules)
 @app.post('/timezone')
 def timezone_setting():
