@@ -1,0 +1,49 @@
+{% macro val(n) %}{{n if n is not none else '—'}}{% endmacro %}
+<style>
+.week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.week-panel{padding:13px;border:1px solid #39516a;border-radius:8px}
+.week-row{display:grid;grid-template-columns:minmax(90px,1fr) 2fr 54px;gap:8px;align-items:center;margin:7px 0}
+.week-track{height:8px;background:#2c4057;border-radius:4px}.week-track span{display:block;height:100%;border-radius:4px;background:#6bb0f8;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.week-game{display:flex;gap:10px;align-items:center}.week-game img{width:85px;aspect-ratio:460/215;object-fit:cover;border-radius:4px}
+.week-card{break-inside:avoid;margin:9px 0;padding:10px 0;border-bottom:1px solid #39516a}.week-card p{margin:5px 0}
+@media print{.week-grid{display:block}.week-panel{margin-bottom:10px;break-inside:avoid}.week-game img{width:65px}}
+</style>
+{% macro bar(label,n,cap) %}
+<div class="week-row"><span>{{label}}</span><div class="week-track"><span style="width:{{100*n/(cap or 1)}}%"></span></div><b>{{n}}</b></div>
+{% endmacro %}
+<section><h2>本周市场概览</h2>
+<div class="market-kpis">{% for label,n in [('收录新游',report.total),('上周新游',report.previous),('支持简中',report.cn),('高潜力',report.high),('潜力',report.potential)] %}<div><strong>{{n}}</strong><small>{{label}}</small></div>{% endfor %}</div>
+<p>{% if report.previous %}新游收录量较上周 {{'%+.1f'|format(100*(report.total-report.previous)/report.previous)}}%。{% endif %}{% if report.week_peak[1] %}本周发售量最高的日期是 {{report.week_peak[0]}}，共 {{report.week_peak[1]}} 款。{% endif %}</p>
+<p>在线采样覆盖 {{report.online}} / {{report.total}} 款，评价采样覆盖 {{report.rated}} / {{report.total}} 款。{% if report.total %}简中支持占 {{'%.1f'|format(100*report.cn/report.total)}}%。{% endif %}</p>
+</section>
+<section><h2>发售节奏</h2><div class="week-grid"><div class="week-panel"><h3>本周与上周</h3>
+{{bar('本周',report.total,[report.total,report.previous]|max)}}{{bar('上周',report.previous,[report.total,report.previous]|max)}}
+</div><div class="week-panel"><h3>周一至周日</h3>
+{% for day,n in report.weekdays %}{{bar(day[5:],n,report.week_peak[1])}}{% endfor %}</div></div>
+<p class="muted">图例：蓝条为已收录且已发售的新游数量，两张图分别缩放。</p></section>
+<section><h2>新游表现榜</h2>
+<div class="week-grid">
+{% for name, games in [('在线峰值',report.online_leaders),('累计评价',report.review_leaders)] %}
+<div class="week-panel"><h3>{{name}}</h3>
+{% for g in games %}<div class="week-row"><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a><div class="week-track"><span style="width:{{100*g.v/(games[0].v or 1)}}%"></span></div><b>{{g.v}}</b></div>{% else %}<p>暂无采样。</p>{% endfor %}</div>
+{% endfor %}</div>
+<p class="muted">在线为周内采到的最高并发人数，评价为截至周末的累计评价。</p>
+</section>
+<section><h2>本周潜力作品</h2>
+{% for state in ['高潜力','潜力'] %}
+{% set games=report.weekly_assessments|selectattr('state','equalto',state)|list %}
+<h3>{{state}} · {{games|length}} 款</h3>
+{% for g in games %}
+<div class="week-card"><div class="week-game">{% if g.cover %}<img src="{{g.cover}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}<a href="{{url_for('game',aid=g.id)}}"><strong>{{g.name}}</strong></a></div>
+<p>评分 {{val(g.score)}} · 周内采样峰值 {{val(g.peak)}} · 周末累计评价 {{val(g.reviews)}} · 周评价增量 {{val(g.week_growth)}}{% if g.reviews and g.positive is not none %} · 好评率 {{'%.1f%%'|format(100*g.positive/g.reviews)}}{% endif %}{% if g.observed_days is not none %} · 有效观察 {{g.observed_days}} 天{% endif %}</p>
+<p><strong>归档依据</strong> {{g.reason or g.stage or '归档未提供进一步说明。'}}</p>
+</div>
+{% else %}<p>周报归档中没有此档位的本周新游。</p>{% endfor %}
+{% endfor %}</section>
+<section><h2>标签市场表现</h2>
+{% if report.hot_tags %}<div class="week-panel"><h3>热门细分标签</h3>{% for tag,score,count,paired,peak,reviews in report.hot_tags[:8] %}{{bar(tag|chinese_tag_name,score,100)}}{% endfor %}</div>
+<div class="scroll"><table><thead><tr><th>细分标签</th><th>热度</th><th>样本 / 收录</th><th>采样峰值中位数</th><th>评价中位数</th></tr></thead><tbody>
+{% for tag,score,count,paired,peak,reviews in report.hot_tags %}<tr><td>{{tag|chinese_tag_name}}</td><td>{{score}}</td><td>{{paired}} / {{count}}</td><td>{{peak}}</td><td>{{reviews}}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>暂无达到样本门槛的细分标签。</p>{% endif %}
+<p><strong>常见标签</strong> {% for tag,n in report.frequency %}{{tag|chinese_tag_name}} {{n}} 款{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p class="muted">热度综合周内采样峰值、累计评价和多款表现突出作品。统计以 Radar 已收录游戏为范围，— 表示缺少可用数据。</p></section>

@@ -1,0 +1,69 @@
+<style>
+.market-print{max-width:1320px;margin:auto}.report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}.report-card{padding:15px;border:1px solid #38506a;border-radius:10px;background:#152131;break-inside:avoid}.report-card .head{display:flex;gap:14px;align-items:center}.report-card img{width:150px;max-width:36%;height:auto;aspect-ratio:460/215;object-fit:cover;border-radius:5px}.report-card h3{margin:4px 0}.report-card p{margin:8px 0}.report-badge{color:#ffd184;font-size:12px}.report-badge.potential{color:#83dbb7}.report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:8px;margin:14px 0}.report-metrics span{display:block;font-size:12px;color:#a8bfd7}.report-metrics b{font-size:17px}.report-graphic{margin:10px 0}.bar-item{display:grid;grid-template-columns:minmax(110px,1fr) 3fr 45px;gap:8px;align-items:center;margin:6px 0}.track{background:#283a4e;height:9px;border-radius:4px}.fill{display:block;height:100%;background:#65aafa;border-radius:4px}.report-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.report-ring{width:120px;height:120px;border-radius:50%;display:grid;place-items:center}.report-ring b{display:grid;place-items:center;border-radius:50%;width:82px;height:82px;background:#152131}.report-trend{height:126px;position:relative;margin:24px 5% 8px;background:repeating-linear-gradient(0deg,#304459 0 1px,transparent 1px 25%)}.report-trend .line{position:absolute;inset:0;background:#65aafa}.report-trend b{position:absolute;transform:translate(-50%,100%);font-size:12px}.report-dates{display:flex;justify-content:space-between;font-size:11px}.report-grid>*{min-width:0}
+@media print{.report-card{background:white!important;border-color:#b2beca;color:#142235}.report-card span,.report-card .report-badge,.report-card small{color:#142235!important}.report-ring b{background:white;color:#142235}.report-ring,.report-trend,.track,.fill,.report-trend .line{print-color-adjust:exact;-webkit-print-color-adjust:exact}.report-grid{display:block}.report-card{margin-bottom:9px}.report-card img{width:95px}.report-metrics{margin:7px 0}}
+</style>
+{% macro value(n) %}{{n if n is not none else '—'}}{% endmacro %}
+{% macro bar(name,n,cap) %}
+<div class="bar-item"><span>{{name}}</span><div class="track"><i class="fill" style="width:{{100*n/(cap or 1)}}%"></i></div><b>{{n}}</b></div>
+{% endmacro %}
+<section><h2>今日重点新游</h2>
+{% for state in ['高潜力','潜力'] %}
+{% set games=report.today_assessments|selectattr('state','equalto',state)|list %}
+<h3>{{state}} · {{games|length}} 款</h3>
+<div class="report-grid">
+{% for g in games %}
+<article class="report-card">
+ <div class="head">{% if g.cover %}<img src="{{g.cover}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
+ <div><span class="report-badge {{'potential' if state=='潜力' else ''}}">{{state}}</span><h3><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></h3></div></div>
+ <div class="report-metrics">
+ <div><span>参考评分</span><b>{{value(g.score)}}</b></div>
+ <div><span>在线峰值</span><b>{{value(g.peak_players)}}</b></div>
+ <div><span>24h 平均在线</span><b>{{value(g.avg_players)}}</b></div>
+ <div><span>累计评价</span><b>{{value(g.reviews)}}</b></div>
+ <div><span>约 24h 评价增量</span><b>{{value(g.growth)}}</b></div>
+ <div><span>好评率</span><b>{{('%.1f%%'|format(100*g.positive/g.reviews)) if g.reviews and g.positive is not none else '—'}}</b></div>
+ </div>
+ <p><strong>定级依据</strong> {{g.reason or g.stage or '归档无详细依据。'}}</p>
+ {% if g.coverage is not none %}<small>24h 在线覆盖 {{g.coverage}}%</small>{% endif %}
+ {% if g.data_anomalies or g.review_watch %}<p><strong>待核验</strong> {{((g.data_anomalies or [])+(g.review_watch or []))|join('；')}}</p>{% endif %}
+</article>
+{% else %}<p class="muted">当天发售游戏中无此档位记录。</p>{% endfor %}
+</div>
+{% endfor %}
+</section>
+<section><h2>市场概况</h2><p>本期收录 {{report.total}} 款新游，上期 {{report.previous}} 款。{% if report.previous %}较上期 {{'%+.1f'|format(100*(report.total-report.previous)/report.previous)}}%。{% endif %}在线采样覆盖 {{report.online}} 款，评价采样覆盖 {{report.rated}} 款。</p>
+<div class="report-grid">
+<div><h3>近 7 日发售量</h3>
+{% set cap = [1,report.launch_trend|map(attribute=1)|max]|max %}
+{% set curve=namespace(top=[],bottom=[]) %}
+{% for day,n in report.launch_trend %}
+{% set x=loop.index0*100/6 %}{% set y=90-80*n/cap %}
+{% set curve.top=curve.top+[('%g%% %g%%'|format(x,y))] %}
+{% set curve.bottom=[('%g%% %g%%'|format(x,y+2))]+curve.bottom %}
+{% endfor %}
+<div class="report-trend" role="img" aria-label="近 7 日发售数量折线">
+<div class="line" style="clip-path:polygon({{(curve.top+curve.bottom)|join(',')}})"></div>
+{% for day,n in report.launch_trend %}<b style="left:{{loop.index0*100/6}}%;bottom:{{12+80*n/cap}}%">{{n}}</b>{% endfor %}
+</div>
+<div class="report-dates">{% for day,n in report.launch_trend %}<small>{{day[5:]}}</small>{% endfor %}</div>
+<p class="muted">图例：蓝线表示每日已收录的发售款数。</p></div>
+<div><h3>简中支持占比</h3>
+{% set share=100*report.cn/(report.total or 1) %}
+<div class="report-ring" role="img" aria-label="支持简中 {{'%.1f'|format(share)}}%" style="background:conic-gradient(#55bd98 {{share}}%,#516579 0)"><b>{{'%.1f'|format(share)}}%</b></div>
+<p class="report-legend"><span>🟢 支持简中 {{report.cn}} 款</span><span>⚪ 其余 {{report.total-report.cn}} 款</span></p></div>
+</div></section>
+<section><h2>热门细分标签</h2><p>按新游的采样在线峰值和累计评价综合排名，通用标签已排除。</p>
+{% if report.hot_tags %}
+<div class="report-graphic">{% for tag,score,count,paired,peak,reviews in report.hot_tags[:6] %}{{bar(tag|chinese_tag_name,score,100)}}{% endfor %}</div>
+<p class="muted">图例：蓝条为热度，满分 100。至少 3 款且半数游戏同时具有在线和评价采样。</p>
+<div class="scroll"><table><thead><tr><th>标签</th><th>热度</th><th>有效 / 收录</th><th>在线峰值中位数</th><th>评价中位数</th></tr></thead><tbody>
+{% for tag,score,count,paired,peak,reviews in report.hot_tags %}<tr><td>{{tag|chinese_tag_name}}</td><td>{{score}}</td><td>{{paired}} / {{count}}</td><td>{{peak}}</td><td>{{reviews}}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p>本期没有达到样本门槛的细分标签。</p>{% endif %}
+</section>
+<section><h2>往日游戏追踪 · {{report.tracking|length}} 款</h2>
+<div class="scroll"><table><thead><tr><th>游戏</th><th>潜力档位</th><th>发售日龄</th><th>参考评分</th><th>在线峰值</th><th>约 24h 评价增量</th></tr></thead><tbody>
+{% for g in report.tracking %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td><td>{{g.state}}</td><td>{{value(g.age)}}</td><td>{{value(g.score)}}</td><td>{{value(g.peak_players)}}</td><td>{{value(g.growth)}}</td></tr>
+{% else %}<tr><td colspan="6">本期无往日追踪记录。</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">— 表示没有可用采样。在线峰值为 Radar 实际采样峰值。</p>
+</section>

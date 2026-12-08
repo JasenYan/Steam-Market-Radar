@@ -1,0 +1,163 @@
+"""Compressed report snapshots with browser-side PDF output."""
+from collections import Counter
+from datetime import date, timedelta
+from hot_tags import GENERAL_TAGS, game_heat
+from statistics import median
+from urllib.parse import urlsplit
+from os import environ
+import gzip
+import json
+
+from flask import abort, redirect, render_template, request, url_for
+
+
+def install(web, radar, may_generate):
+    web.jinja_env.globals['market_reports_available'] = True
+    with radar.db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS market_report_archive (
+            period TEXT, start_day TEXT, end_day TEXT NOT NULL, created TEXT NOT NULL,
+            payload BLOB NOT NULL, PRIMARY KEY(period,start_day))""")
+
+    @web.get("/market-reports")
+    def market_reports():
+        today = date.fromisoformat(radar.now()[:10])
+        with radar.db() as db:
+            rows = db.execute("""SELECT period,start_day,end_day,created,length(payload) AS bytes
+                FROM market_report_archive ORDER BY start_day DESC,period LIMIT 100""").fetchall()
+        return render_template("market_report_index.html", archive=rows, may_generate=may_generate(),
+                               yesterday=(today-timedelta(days=1)).isoformat())
+
+    @web.get("/market-reports/<period>/<start>")
+    def market_report(period, start):
+        with radar.db() as db:
+            row = db.execute("SELECT * FROM market_report_archive WHERE period=? AND start_day=?",(period,start)).fetchone()
+        if row is None:
+            abort(404)
+        return render_template("market_report_view.html", report=json.loads(gzip.decompress(row["payload"])),
+                               row=row, origin=(environ.get("RADAR_PUBLIC_ORIGIN") or request.host_url).rstrip("/"),
+                               printed=request.args.get("print") == "1",
+                               exported=radar.now(), orientation="landscape" if request.args.get("paper")=="landscape" else "portrait")
+
+    @web.post("/market-reports/generate")
+    def market_report_generate():
+        if not may_generate():
+            abort(403)
+        period=request.form.get("period","")
+        if period not in ("daily","weekly"):
+            abort(400)
+        try:
+            start=date.fromisoformat(request.form.get("day",""))
+        except ValueError:
+            abort(400)
+        if period=="weekly":
+            start-=timedelta(days=start.weekday())
+        end=start+timedelta(days=6 if period=="weekly" else 0)
+        if end>=date.fromisoformat(radar.now()[:10]):
+            return "请选择已经结束的日期或周（北京时间）。",400
+        with radar.db() as db:
+            report=build(db,period,start,end)
+            body=gzip.compress(json.dumps(report,ensure_ascii=False,separators=(",",":")).encode(),mtime=0)
+            db.execute("INSERT OR REPLACE INTO market_report_archive VALUES (?,?,?,?,?)",
+                       (period,start.isoformat(),end.isoformat(),radar.now(),body))
+        return redirect(url_for("market_report",period=period,start=start.isoformat()),303)
+
+
+def build(db,period,start,end):
+    lo,hi=start.isoformat(),end.isoformat()
+    stop=(end+timedelta(days=1)).isoformat()
+    previous=(start-(end-start)-timedelta(days=1)).isoformat()
+    games=db.execute("""
+        SELECT g.id,g.name,g.cn,g.released,g.tags,g.cover,
+            (SELECT max(s.players) FROM snapshots s WHERE s.id=g.id AND s.ts>=g.released AND s.ts<?) AS peak,
+            (SELECT reviews FROM snapshots s WHERE s.id=g.id AND s.reviews IS NOT NULL AND s.ts>=g.released AND s.ts<? ORDER BY s.ts DESC LIMIT 1) AS reviews,
+            (SELECT positive FROM snapshots s WHERE s.id=g.id AND s.reviews IS NOT NULL AND s.ts>=g.released AND s.ts<? ORDER BY s.ts DESC LIMIT 1) AS positive
+        FROM games g WHERE g.upcoming=0 AND g.released BETWEEN ? AND ?
+          AND g.released GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    """,(stop,stop,stop,lo,hi)).fetchall()
+    before=db.execute("""SELECT count(*) FROM games WHERE upcoming=0 AND released>=? AND released<?
+        AND released GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'""",(previous,lo)).fetchone()[0]
+    grades={}
+    assessments=[]
+    for aid,payload in db.execute("""SELECT id,payload FROM potential_records WHERE period=? AND day=? AND zone='Asia/Shanghai'""",(period,lo)):
+        data=json.loads(payload)
+        grade=data.get("state")
+        if grade in ("高潜力","潜力","观察"):
+            grades[aid]=grade
+        if grade in ("高潜力","潜力"):
+            assessments.append(dict(id=aid, **{key:data.get(key) for key in (
+                "name","state","age","score","players","peak_players","avg_players","coverage",
+                "reviews","growth","week_growth","observed_days","positive","reason","stage","data_anomalies","review_watch")}))
+    ranked=sorted(games,key=lambda g:(g["peak"] is None,-(g["peak"] or 0),-(g["reviews"] or 0),g["id"]))
+    featured=[dict(id=g["id"],name=g["name"],peak=g["peak"],reviews=g["reviews"],
+                   rate=round(100*g["positive"]/g["reviews"]) if g["reviews"] and g["positive"] is not None else None,
+                   grade=grades.get(g["id"])) for g in ranked[:12]]
+    tags=Counter(tag for g in games for tag in set((g["tags"] or "").split(" | ")) if tag)
+    report=dict(total=len(games),previous=before,cn=sum(bool(g["cn"]) for g in games),
+                online=sum(g["peak"] is not None for g in games),rated=sum(g["reviews"] is not None for g in games),
+                high=sum(grades.get(g["id"])=="高潜力" for g in games),featured=featured,tags=tags.most_common(8),
+                daily=sorted(Counter(g["released"] for g in games).items()))
+
+
+    if period=="daily":
+        covers={}
+        for game in games:
+            cover=game["cover"] or ""
+            try:
+                host=urlsplit(cover)
+                if host.scheme=="https" and (host.hostname or "").endswith((".steamstatic.com",".akamaihd.net",".cdn.queniuqe.com")):
+                    covers[game["id"]]=cover
+            except ValueError:
+                continue
+        today_ids={g["id"] for g in games}
+        report["today_assessments"]=[dict(g,cover=covers.get(g["id"])) for g in assessments if g["id"] in today_ids]
+        report["tracking"]=[{k:g[k] for k in ("id","name","state","age","score","peak_players","growth")} for g in assessments if g["id"] not in today_ids]
+        report["launch_trend"]=[]
+        first=start-timedelta(days=6)
+        counts=dict(db.execute("SELECT released,count(*) FROM games WHERE upcoming=0 AND released BETWEEN ? AND ? GROUP BY released",(first.isoformat(),lo)))
+        for i in range(7):
+            day=(first+timedelta(days=i)).isoformat()
+            report["launch_trend"].append((day,counts.get(day,0)))
+    else:
+        by_id={g["id"]:g for g in games}
+        report["weekly_assessments"]=[]
+        for g in sorted(assessments,key=lambda x:(x["state"]!="高潜力",-(x["score"] or 0),x["id"])):
+            sample=by_id.get(g["id"])
+            if sample is None:
+                continue
+            cover=sample["cover"] or ""
+            try:
+                url=urlsplit(cover)
+                if url.scheme!="https" or not (url.hostname or "").endswith((".steamstatic.com",".akamaihd.net",".cdn.queniuqe.com")):
+                    cover=""
+            except ValueError:
+                cover=""
+            report["weekly_assessments"].append(dict(g,cover=cover,peak=sample["peak"],reviews=sample["reviews"],positive=sample["positive"]))
+        days=Counter(g["released"] for g in games)
+        report["weekdays"]=[((start+timedelta(days=i)).isoformat(),days[(start+timedelta(days=i)).isoformat()]) for i in range(7)]
+        report["week_peak"]=max(report["weekdays"],key=lambda x:x[1])
+        report["potential"]=sum(g["state"]=="潜力" for g in report["weekly_assessments"])
+        report["online_leaders"]=[dict(name=g["name"],id=g["id"],v=g["peak"]) for g in ranked if g["peak"] is not None][:8]
+        report["review_leaders"]=[dict(name=g["name"],id=g["id"],v=g["reviews"])
+                                  for g in sorted(games,key=lambda x:(-(x["reviews"] or 0),x["id"])) if g["reviews"] is not None][:8]
+        report["frequency"]=tags.most_common(12)
+    groups={}
+    for game in games:
+        for tag in set((game["tags"] or "").split(" | ")):
+            if tag and tag.casefold() not in GENERAL_TAGS:
+                groups.setdefault(tag,[]).append(game)
+    hot=[]
+    for tag,members in groups.items():
+        paired=[g for g in members if g["peak"] is not None and g["reviews"] is not None]
+        if len(paired)<3 or len(paired)*2<len(members):
+            continue
+        p=median(g["peak"] for g in paired)
+        r=median(g["reviews"] for g in paired)
+        typical=game_heat(p,r)
+        leading=sorted((game_heat(g["peak"],g["reviews"]) for g in paired),reverse=True)
+        leading=[v for v in leading if v>=40]
+        standout=median(leading[:3]) if len(leading)>=2 else typical
+        score=.55*typical+.45*max(typical,standout)
+        if score>0:
+            hot.append((tag,round(score,1),len(members),len(paired),p,r))
+    report["hot_tags"]=sorted(hot,key=lambda x:(-x[1],-x[3],x[0].casefold()))[:12]
+    return report

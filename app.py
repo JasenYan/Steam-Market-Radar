@@ -760,6 +760,11 @@ from radar16 import install
 install(globals())
 import taskqueue171
 taskqueue171.install(globals())
+import market_reports
+import sys
+
+market_reports.install(app, sys.modules[__name__], lambda: True)
+
 if __name__=='__main__':
  with db() as c:c.execute("UPDATE runs SET finished=?,summary='上次运行中断',result='interrupted' WHERE finished IS NULL",(now(),))
  taskqueue171.launch()

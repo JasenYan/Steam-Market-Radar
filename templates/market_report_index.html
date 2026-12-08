@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% block content %}
+<header><div><h1>市场报告库</h1><p>Steam 新游日报与周报 · 北京时间</p></div></header>
+{% if may_generate %}
+<section><h2>生成报告</h2><form action="{{url_for('market_report_generate')}}" method="post">
+<label>类型 <select name="period"><option value="daily">日报</option><option value="weekly">周报（周一至周日）</option></select></label>
+<label>所属日期 <input type="date" name="day" value="{{yesterday}}" max="{{yesterday}}" required></label>
+<button>生成并归档</button>
+</form></section>
+{% endif %}
+<section><h2>已归档报告</h2><div class="scroll"><table><thead><tr><th>报告</th><th>统计区间</th><th>生成时间（北京时间）</th><th>压缩数据量</th></tr></thead>
+<tbody>{% for row in archive %}<tr>
+<td><a href="{{url_for('market_report',period=row.period,start=row.start_day)}}">{{'日报' if row.period=='daily' else '周报'}} · {{row.start_day}} →</a></td>
+<td>{{row.start_day}}{% if row.start_day!=row.end_day %} 至 {{row.end_day}}{% endif %}</td><td>{{row.created|replace('T',' ')}}</td><td>{{'%.1f'|format(row.bytes/1024)}} KiB</td>
+</tr>{% else %}<tr><td colspan="4">暂无已归档报告。</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}
