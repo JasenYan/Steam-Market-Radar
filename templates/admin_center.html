@@ -4,13 +4,23 @@
 <section><h2>新增管理员</h2>
 <p>昵称最多 5 个字，已使用过的昵称不可再次注册。填写昵称的全拼作为初始密码。</p>
 <form method="post" action="{{ url_for('radar_admin_create') }}">
-<label>昵称 <input name="nickname" maxlength="5" required autocomplete="off"></label>
-<label>昵称全拼 <input name="pinyin" maxlength="40" required pattern="[A-Za-z]{1,40}" autocomplete="off"></label>
+<label>昵称 <input id="admin-nickname" name="nickname" maxlength="5" required autocomplete="off"></label>
+<label>昵称全拼 <input id="admin-pinyin" data-url="{{url_for('radar_admin_pinyin')}}" name="pinyin" maxlength="40" required pattern="[A-Za-z]{1,40}" autocomplete="off"></label>
 <button>添加管理员</button>
 </form>
 {% if message %}<p role="status">{{ message }}</p>{% endif %}
 </section>
-<section><h2>管理员账号</h2><div class="scroll"><table><thead><tr><th>昵称</th><th>角色</th><th>状态</th></tr></thead><tbody>
-{% for name,role,activated in accounts %}<tr><td>{{name}}</td><td>{{'超级管理员' if role=='super' else '管理员'}}</td><td>{{'已激活' if activated else '待首次改密'}}</td></tr>{% endfor %}
-</tbody></table></div></section>
+<section><h2>账号与注册审核</h2><table><thead><tr><th>昵称</th><th>角色与状态</th><th>操作</th></tr></thead><tbody>
+{% for name,role,activated in accounts if role!='deleted' %}
+<tr><td>{{name}}</td><td>{{ {'super':'超级管理员','collector':'管理员','user':'普通用户','pending':'待审核'}.get(role,role) }}{% if not activated %} · 待首次改密{% endif %}</td><td>
+{% if role!='super' %}
+<form method="post" action="{{url_for('update_account')}}"><input type="hidden" name="username" value="{{name}}">
+{% if role=='pending' %}<button name="action" value="approve">通过审核</button>{% else %}<input name="password" type="password" placeholder="临时密码" autocomplete="new-password" maxlength="128"><button name="action" value="reset">重置密码</button>{% endif %}
+<button class="secondary" name="action" value="delete" onclick="return confirm('确定停用此账号？')">{{'拒绝' if role=='pending' else '删除账号'}}</button></form>
+{% endif %}</td></tr>{% endfor %}</tbody></table></section>
+<section><h2>访问统计</h2><p class="muted">近 30 天记录，按北京时间统计。访客数按浏览器去重。</p>
+<table><thead><tr><th>日期</th><th>访客数</th><th>页面浏览量</th></tr></thead><tbody>
+{% for day, views, visitors in traffic %}<tr><td>{{day}}</td><td>{{visitors}}</td><td>{{views}}</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{url_for('static',filename='admin-pinyin.js')}}" defer></script>
 {% endblock %}

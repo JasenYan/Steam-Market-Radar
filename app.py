@@ -352,9 +352,13 @@ def collect(pages=3, mode='full', workers=6, begin=None,end=None, selected=None,
   kinds=[] if selected is not None else ([('new',pages)] if end<today() else [('upcoming',pages)] if begin>today() else [('new',pages),('upcoming',pages)]) if scope=='date' else [('new',pages),('upcoming',pages),('hot',1),('topsellers',1)]
   if mode=='discover' and selected is None:
    kinds=[('new',pages),('upcoming',pages)] if begin==today() else [('new',pages)] if begin<today() else [('upcoming',pages)]
+  if mode=='discover' and selected is None and begin==today():
+   kinds.extend([('hot',1),('topsellers',1)])
   for kind,n in kinds:
    try:
-    found=search_ids(kind,n,scan_begin,end) if scope=='date' else search_ids(kind,n); status['discovered']+=sum(a not in ids for a in found); priority.extend(a for a in found if a not in ids); ids.update(found)
+    found=search_ids(kind,n,scan_begin,end) if scope=='date' and kind not in ('hot','topsellers') else search_ids(kind,n)
+    if kind not in ('hot','topsellers') or scope!='date':
+     status['discovered']+=sum(a not in ids for a in found); priority.extend(a for a in found if a not in ids); ids.update(found)
     if kind in ('hot','topsellers') and found:
      with db() as c:c.executemany('INSERT OR REPLACE INTO ranks VALUES (?,?,?,?)',[(a,ts,kind,i+1) for i,a in enumerate(found)])
    except Stopped:raise
@@ -480,8 +484,8 @@ def save_release_default():
  target=request.form.get('return_view','settings')
  return redirect(url_for('home',view=target if target in ('overview','all','settings') else 'settings'))
 def filtered(rs, a):
- v=a.get('view','overview'); q=a.get('q','').lower(); group=a.get('group',''); field=a.get('field','genres'); field=field if field in ['genres','tags','developers','publishers','grp'] else 'genres'; begin=a.get('begin','');end=a.get('end','');
- rs=[x for x in rs if (not q or q in (x['name']+' '+x['english']+' '+str(x['id'])).lower()) and (not group or group in (x.get(field) or '').split(' | ')) and (not begin or begin<=x['released']<= '9999-99-99' and re.fullmatch(r'\d{4}-\d{2}-\d{2}',x['released'])) and (not end or x['released']<=end and re.fullmatch(r'\d{4}-\d{2}-\d{2}',x['released']))]
+ v=a.get('view','overview'); q=a.get('q','').strip().casefold(); group=a.get('group',''); field=a.get('field','genres'); field=field if field in ['genres','tags','developers','publishers','grp'] else 'genres'; begin=a.get('begin','');end=a.get('end','');
+ rs=[x for x in rs if (not q or q in ((x.get(v) or '').casefold() if v in ('developers','publishers') else (x['name']+' '+x['english']+' '+str(x['id'])).casefold())) and (not group or group in (x.get(field) or '').split(' | ')) and (not begin or begin<=x['released']<= '9999-99-99' and re.fullmatch(r'\d{4}-\d{2}-\d{2}',x['released'])) and (not end or x['released']<=end and re.fullmatch(r'\d{4}-\d{2}-\d{2}',x['released']))]
  if v in ('overview','all'):
   selected_status=release_filter(a,v)
   if selected_status=='released':rs=[x for x in rs if not x['upcoming']]
@@ -496,7 +500,7 @@ def filtered(rs, a):
  if a.get('lang')=='cn':rs=[x for x in rs if x['cn']]
  if a.get('lang')=='no':rs=[x for x in rs if not x['cn']]
  k=a.get('sort','reviews' if v=='hot' else 'released'); k=k if k in ('released','reviews','players','growth','cnreviews','rate','price','cnshare','name','cn','sampled','followers','hotrank','sellrank','discount','us','tw') else 'released'
- if k=='released':return release_order(rs,a.get('dir','desc')=='asc')
+ if k=='released':return release_order(rs,a.get('dir','asc' if v=='upcoming' else 'desc')=='asc')
  valid=lambda x:x[k] is not None
  present=[x for x in rs if valid(x)]; missing=[x for x in rs if not valid(x)];present.sort(key=lambda x:x[k],reverse=a.get('dir','desc')!='asc');return present+missing
 
@@ -505,19 +509,22 @@ def home():
  v=request.args.get('view','overview');
  if v=='opportunity':return redirect('/?view=all')
  if v=='potential':return potential_page()
+ if v=='reports':
+  import date_report,sys
+  return date_report.show(sys.modules[__name__])
  rs=rows(); stats=[('今日新品',sum(x['released']==today() and not x['upcoming'] for x in rs),{'view':'new','begin':today(),'end':today()}),('今日简中新品',sum(x['released']==today() and not x['upcoming'] and x['cn'] for x in rs),{'view':'cn','begin':today(),'end':today()}),('已收录游戏',len(rs),{'view':'all','release_status':'all'}),('即将发售',sum(x['upcoming'] for x in rs),{'view':'upcoming'}),('竞品关注',sum(x['grp'] is not None for x in rs),{'view':'watch'})]; groups=[]
  if v in ('genres','tags','developers','publishers','reports'):
   field=v if v!='reports' else 'released'; counts={}
   for x in filtered(rs,request.args):
    for g in dict.fromkeys((x[field] or '').split(' | ')):
-    if g:counts.setdefault(g,[]).append(x)
+    if g and (v not in ('developers','publishers') or request.args.get('q','').strip().casefold() in g.casefold()):counts.setdefault(g,[]).append(x)
   import statistics
   for g,items in counts.items():
    vals=[x['reviews'] for x in items if x['reviews'] is not None]; groups.append((g,len(items),sum(x['cn'] for x in items),statistics.median(vals) if vals else None))
   if v in ('publishers','developers'):
    with db() as c:
     for r in c.execute('SELECT name FROM '+('publisher_registry' if v=='publishers' else 'developer_registry')):
-     if r[0] not in counts:groups.append((r[0],0,0,None))
+     if r[0] not in counts and request.args.get('q','').strip().casefold() in r[0].casefold():groups.append((r[0],0,0,None))
   groups.sort(key=lambda x:x[1],reverse=True)
  result=filtered(rs,request.args); hot_tags=rank_hot_tags(result,dt.datetime.fromisoformat(now())) if v=='tags' else []; focus_day=request.args.get('begin') or today(); focus=[x for x in rs if x['released']==focus_day]; focus_stats={'day':focus_day,'released':sum(not x['upcoming'] for x in focus),'upcoming':sum(bool(x['upcoming']) for x in focus),'cn_released':sum(not x['upcoming'] and bool(x['cn']) for x in focus),'cn_upcoming':sum(bool(x['upcoming']) and bool(x['cn']) for x in focus)};page=max(1,request.args.get('page',1,type=int)); return render_template('index.html',v=v,stats=stats,groups=groups,hot_tags=hot_tags,items=result[(page-1)*50:page*50],total=len(result),page=page,today=today(),focus_stats=focus_stats,release_status=release_filter(request.args,v),release_defaults={k:release_default(k) for k in ('overview','all')})
 @app.route('/game/<int:aid>')

@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% macro rows(items, dated=True) %}
+{% for day,total,cn,score in items %}
+<div class="date-report-row">
+  <span>{% if dated %}<a href="{{url_for('home',view='all',begin=day,end=day)}}">{{day}}</a>{% else %}{{day}}{% endif %}</span>
+  <span>{{total}}</span><span>{{cn}}</span><span>{{score if score is not none else '—'}}</span>
+</div>
+{% endfor %}
+{% endmacro %}
+{% block content %}
+<header><div><h1>日期报表</h1>{% if since %}<small>日期统计自 {{since[:4]}} 年 {{since[5:]|int}} 月起。</small>{% endif %}</div></header>
+<style>
+.date-report-row{display:grid;grid-template-columns:minmax(185px,2fr) 1fr 1fr 1.25fr;gap:12px;align-items:center;padding:10px;border-bottom:1px solid #304459}
+.date-report-heading{background:#192a3d;font-weight:600}
+.date-report-row[role="button"],summary.date-report-row{cursor:pointer}
+.date-report-bars{display:flex;gap:6px;align-items:stretch;padding:8px 0}
+.date-report-bar{display:grid;grid-template-rows:145px 24px 18px;align-items:end;text-align:center;min-width:36px;flex:1}
+.date-report-bar i{display:block;background:#5ea9f4;width:64%;margin:auto auto 0;border-radius:3px 3px 0 0}
+</style>
+<section>
+  <h2>已发售游戏数量</h2>
+  <div class="quick">{% for key,label in [('day','本月按日'),('month','按月'),('year','按年')] %}<a class="btn {{'' if interval==key else 'secondary'}}" {% if interval==key %}aria-current="page"{% endif %} href="{{url_for('home',**dict(request.args.to_dict(),view='reports',interval=key))}}">{{label}}</a>{% endfor %}</div>
+  {% if series %}<div class="scroll"><div class="date-report-bars">
+    {% for period,n in series %}<div class="date-report-bar" title="{{period}} · {{n}} 款">
+      <i aria-hidden="true" style="height:{{ 100*n/maximum }}%"></i><b>{{n}}</b><small>{{period[8:] if interval=='day' else period}}</small>
+    </div>{% endfor %}
+  </div></div>{% else %}<p>暂无可统计的已发售游戏。</p>{% endif %}
+  {% if radar_admin_enabled and radar_admin_name() and radar_admin_role() in ('super','collector') %}
+  <details><summary>设置统计起始月份</summary><form method="post" action="{{url_for('save_date_report_since')}}">
+    <label>统计起始月份 <input type="month" name="since" value="{{since}}" max="{{today[:7]}}"></label><button>保存</button>
+  </form></details>
+  {% endif %}
+</section>
+<section><h2>发售日期汇总</h2>
+<div class="scroll"><div style="min-width:530px">
+<div class="date-report-row date-report-heading"><span>发售日期</span><span>游戏数</span><span>简中数</span><span>当前评价中位数</span></div>
+{{rows(current)}}
+{% for month,total,cn,items in older %}
+<details><summary class="date-report-row"><strong>▸ {{month}} 月汇总</strong><span>{{total}}</span><span>{{cn}}</span><span>—</span></summary>{{rows(items)}}</details>
+{% endfor %}
+{% if future %}<details><summary class="date-report-row"><strong>▸ 预计发售</strong><span>{{future|sum(attribute=1)}}</span><span>{{future|sum(attribute=2)}}</span><span>—</span></summary>{{rows(future)}}</details>{% endif %}
+{% if unknown %}<details><summary class="date-report-row"><strong>▸ 日期待定或未精确到日</strong><span>{{unknown|sum(attribute=1)}}</span><span>{{unknown|sum(attribute=2)}}</span><span>—</span></summary>{{rows(unknown,false)}}</details>{% endif %}
+{% if not (current or older or future or unknown) %}<p>暂无符合条件的游戏。</p>{% endif %}
+</div></div></section>
+{% endblock %}

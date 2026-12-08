@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block content %}
+<header><h1>注册 Radar 账号</h1></header><section>
+<p>注册申请由管理员审核。通过后可登录使用。</p>
+{% if message %}<p role="status">{{message}}</p>{% endif %}
+{% if not submitted %}<form id="radar-registration" method="post" action="{{url_for('radar_register')}}"><label>昵称 <input name="nickname" required maxlength="5"></label><label>密码 <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button>提交申请</button></form>{% endif %}
+</section>{% endblock %}

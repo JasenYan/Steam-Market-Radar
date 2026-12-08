@@ -1,9 +1,9 @@
 <div id="radar-admin-tools" data-authenticated="{{ 'yes' if radar_admin_name() else 'no' }}" data-report-url="{{url_for('potential_run')}}" style="margin:8px 0;text-align:right">
-{% if radar_admin_name() %}<small>{{radar_admin_name()}} · {{ '超级管理员' if radar_admin_role() == 'super' else '管理员' }}</small> {% if radar_admin_role() == 'super' %}<a class="btn secondary" href="{{url_for('radar_admin_center')}}">管理员中心</a>{% endif %} <button type="button" id="radar-admin-logout" class="secondary" data-url="{{url_for('radar_admin_logout')}}">退出登录</button>
-{% else %}<button type="button" id="radar-admin-open" class="secondary">管理员登录</button>{% endif %}
-</div>
+{% if radar_admin_name() %}<small>{{radar_admin_name()}} · {{ '超级管理员' if radar_admin_role() == 'super' else '普通用户' if radar_admin_role() == 'user' else '管理员' }}</small> {% if radar_admin_role() == 'super' %}<a class="btn secondary" href="{{url_for('radar_admin_center')}}">管理员中心</a>{% endif %} <button type="button" id="radar-admin-logout" class="secondary" data-url="{{url_for('radar_admin_logout')}}">退出登录</button>
+{% else %}<button type="button" id="radar-admin-open" class="secondary">登录</button>{% endif %}
+{% if not radar_admin_name() %}<a href="{{url_for('radar_register')}}">注册账号</a>{% endif %}</div>
 <dialog id="radar-admin-dialog" style="width:min(440px,90vw);color:#e7eef8;background:#172434;border:1px solid #385273;border-radius:12px;padding:24px">
-<h2>管理员登录</h2>
+<h2>登录</h2>
 <p>手动采集、任务管理和修改设置需要管理员权限。</p>
 <form id="radar-admin-form" method="post" action="{{url_for('radar_admin_login')}}" style="display:grid;gap:12px">
 <label>姓名 <input name="username" required maxlength="32" autocomplete="username"></label>
@@ -16,4 +16,4 @@
 <div><button type="submit">登录</button> <button type="button" id="radar-admin-close" class="secondary">取消</button></div>
 </form>
 </dialog>
-<script src="{{url_for('static',filename='radar-admin.js',v=2)}}" defer></script>
+<script src="{{url_for('static',filename='radar-admin.js',v=3)}}" defer></script>

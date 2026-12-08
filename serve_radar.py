@@ -110,14 +110,23 @@ if ADMIN_ENABLED:
 
 
 def protect_collection_controls():
+    if (request.path in {'/', '/export'} and request.args.get('view') == 'watch') or re.fullmatch(r'/watch/\d+', request.path):
+        if not ADMIN_ENABLED:
+            abort(403)
+        if not signed_in():
+            return deny()
     if ADMIN_ENABLED and request.method == "POST":
-        if request.path in {"/admin/login", "/admin/logout"}:
+        if request.path in {"/admin/login", "/admin/logout", "/admin/register"}:
             return None
         if signed_in():
             if not same_origin():
                 abort(403)
+            if request.path == "/date-report/since" and role() in ("super","collector"):
+                return None
             allowed = re.fullmatch(r"/(?:collect|stop|resume-auto|retry16|followers16|favorites/\d+|game/\d+/refresh|queue171/[^/]+/cancel|(?:publisher|developer)/(?:collect|refresh|bind-homepage)|(?:publishers|developers)/add|potential/run|browser-import)", request.path)
-            if role() != "super" and not allowed:
+            if role() == "user" and not re.fullmatch(r"/(?:favorites|watch)/\d+", request.path):
+                return role_denied()
+            if role() not in ("super", "user") and not (allowed or re.fullmatch(r"/watch/\d+", request.path)):
                 return role_denied()
             return None
         if request.path != "/potential/run":
@@ -131,6 +140,20 @@ def protect_collection_controls():
 
 
 web.before_request_funcs.setdefault(None, []).insert(0, protect_collection_controls)
+
+@web.post("/date-report/since")
+def save_date_report_since():
+    if not ADMIN_ENABLED or not signed_in() or not same_origin():
+        abort(403)
+    if role() not in ("super","collector"):
+        return role_denied()
+    since = request.form.get("since", "").strip()
+    if since and (not re.fullmatch(r"[1-9][0-9]{3}-(?:0[1-9]|1[0-2])", since) or since > radar.today()[:7]):
+        return "请输入有效且已到的统计起始月份。", 400
+    with radar.db() as db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('date_report_since',?)", (since,))
+    return redirect(url_for("home",view="reports"),303)
+
 
 
 @web.after_request

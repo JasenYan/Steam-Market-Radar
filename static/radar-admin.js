@@ -12,7 +12,7 @@
 
   window.addEventListener('submit', event => {
     const element = event.target;
-    if (signedIn || !(element instanceof HTMLFormElement) || element === form ||
+    if (signedIn || !(element instanceof HTMLFormElement) || element === form || element.id === 'radar-registration' ||
         element.method.toLowerCase() !== 'post') return;
     const action = new URL(element.action, location.href);
     if (action.origin !== location.origin || action.pathname === tools.dataset.reportUrl) return;
