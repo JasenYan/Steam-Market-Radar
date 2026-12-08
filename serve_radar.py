@@ -109,7 +109,62 @@ if ADMIN_ENABLED:
     game_favorites.install(web, radar, lambda: session.get("radar_admin") if signed_in() else None, role, deny)
 
 
+def admin_signed_in():
+    return ADMIN_ENABLED and signed_in()
+
+
+def admin_role():
+    return role() if ADMIN_ENABLED else ""
+
+
+def admin_deny():
+    return deny() if ADMIN_ENABLED else abort(403)
+
+
+def admin_role_denied():
+    return role_denied() if ADMIN_ENABLED else abort(403)
+
+
+def radar_can(feature):
+    if not admin_signed_in():
+        return False
+    role = admin_role()
+    if feature == "personal":
+        return role in ("super", "collector", "user")
+    if feature == "collect":
+        return role in ("super", "collector")
+    return role == "super"
+
+
+web.jinja_env.globals["radar_can"] = radar_can
+
+with radar.db() as db:
+    for table in ("rules","task_queue171"):
+        if "owner" not in {row[1] for row in db.execute("PRAGMA table_info("+table+")")}:
+            db.execute("ALTER TABLE "+table+" ADD COLUMN owner TEXT")
+
+def can_manage_owned(owner):
+    return radar_can("super") or (radar_can("collect") and bool(owner) and owner == session.get("radar_admin"))
+
+web.jinja_env.globals["can_manage_owned"] = can_manage_owned
+radar.app.config["RADAR_CAN_MANAGE_OWNED"] = can_manage_owned
+
+
+
 def protect_collection_controls():
+    if request.method == "POST" and (
+        request.path in {"/market-reports/generate", "/date-report/since", "/storage/report-mode", "/rules", "/potential/config", "/timezone", "/release-default", "/settings"}
+        or re.fullmatch(r"/(?:rules/[0-9]+/[^/]+|rules16/[0-9]+/edit)",request.path)
+    ) and not radar_can("super"):
+        return admin_role_denied() if admin_signed_in() else admin_deny()
+
+    if request.path == "/" and request.args.get("view") == "settings" and not radar_can("collect"):
+        if not admin_signed_in():
+            return redirect(url_for("home", _anchor="radar-admin-login"), 303)
+        return redirect(url_for("home"), 303)
+
+    if request.path == "/browser-import" and request.method in {"GET","HEAD"} and not radar_can("collect"):
+        return admin_role_denied() if admin_signed_in() else admin_deny()
     if (request.path in {'/', '/export'} and request.args.get('view') == 'watch') or re.fullmatch(r'/watch/\d+', request.path):
         if not ADMIN_ENABLED:
             abort(403)
@@ -125,6 +180,21 @@ def protect_collection_controls():
                 return None
             if request.path == "/market-reports/generate" and role() in ("super", "collector"):
                 return None
+
+            if admin_role() == "collector":
+                if re.fullmatch(r"/rules16/[0-9]+",request.path):
+                    return None
+                rule = re.fullmatch(r"/(?:rules/([0-9]+)/(?:delete|toggle)|rules16/([0-9]+)/edit)",request.path)
+                queue = re.fullmatch(r"/queue171/([^/]+)/cancel",request.path)
+                if rule or queue:
+                    with radar.db() as db:
+                        if rule:
+                            row=db.execute("SELECT owner FROM rules WHERE id=?",(int(rule[1] or rule[2]),)).fetchone()
+                        else:
+                            row=db.execute("SELECT owner FROM task_queue171 WHERE id=? AND trigger='manual'",(queue[1],)).fetchone()
+                    if row and can_manage_owned(row[0]):
+                        return None
+                    return admin_role_denied()
             allowed = re.fullmatch(r"/(?:collect|stop|resume-auto|retry16|followers16|favorites/\d+|game/\d+/refresh|queue171/[^/]+/cancel|(?:publisher|developer)/(?:collect|refresh|bind-homepage)|(?:publishers|developers)/add|potential/run|browser-import)", request.path)
             if role() == "user" and not re.fullmatch(r"/(?:favorites|watch)/\d+", request.path):
                 return role_denied()
@@ -144,7 +214,7 @@ def protect_collection_controls():
 web.before_request_funcs.setdefault(None, []).insert(0, protect_collection_controls)
 
 import market_reports
-market_reports.install(web, radar, lambda: ADMIN_ENABLED and signed_in() and role() in ("super", "collector"))
+market_reports.install(web, radar, lambda: ADMIN_ENABLED and signed_in() and admin_role() == "super")
 
 @web.post("/date-report/since")
 def save_date_report_since():
@@ -192,6 +262,7 @@ def serve_radar():
     except Exception:
         logging.exception("Unable to prepare the current potential report")
     radar.taskqueue171.launch()
+    threading.Thread(target=market_reports.run_auto_archive, args=(radar, web.logger), daemon=True).start()
     threading.Thread(target=sample_retention.run, args=(radar.db, web.logger), daemon=True).start()
     if ADMIN_ENABLED:
         threading.Thread(target=game_favorites.scheduler, args=(radar,), daemon=True).start()

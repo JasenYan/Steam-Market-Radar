@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block content %}
-<header><div><h1>市场报告库</h1><p>Steam 新游日报与周报 · 北京时间</p></div></header>
+<header><div><h1>市场报告库</h1><p>Steam 新游日报与周报 · 北京时间每日 00:00 归档前一日，每周一 00:00 归档上周；采集运行时顺延。</p></div></header>
 {% if may_generate %}
 <section><h2>生成报告</h2><form action="{{url_for('market_report_generate')}}" method="post">
 <label>类型 <select name="period"><option value="daily">日报</option><option value="weekly">周报（周一至周日）</option></select></label>

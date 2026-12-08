@@ -2,6 +2,8 @@
 .market-print{max-width:1320px;margin:auto}.report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}.report-card{padding:15px;border:1px solid #38506a;border-radius:10px;background:#152131;break-inside:avoid}.report-card .head{display:flex;gap:14px;align-items:center}.report-card img{width:150px;max-width:36%;height:auto;aspect-ratio:460/215;object-fit:cover;border-radius:5px}.report-card h3{margin:4px 0}.report-card p{margin:8px 0}.report-badge{color:#ffd184;font-size:12px}.report-badge.potential{color:#83dbb7}.report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:8px;margin:14px 0}.report-metrics span{display:block;font-size:12px;color:#a8bfd7}.report-metrics b{font-size:17px}.report-graphic{margin:10px 0}.bar-item{display:grid;grid-template-columns:minmax(110px,1fr) 3fr 45px;gap:8px;align-items:center;margin:6px 0}.track{background:#283a4e;height:9px;border-radius:4px}.fill{display:block;height:100%;background:#65aafa;border-radius:4px}.report-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.report-ring{width:120px;height:120px;border-radius:50%;display:grid;place-items:center}.report-ring b{display:grid;place-items:center;border-radius:50%;width:82px;height:82px;background:#152131}.report-trend{height:126px;position:relative;margin:24px 5% 8px;background:repeating-linear-gradient(0deg,#304459 0 1px,transparent 1px 25%)}.report-trend .line{position:absolute;inset:0;background:#65aafa}.report-trend b{position:absolute;transform:translate(-50%,100%);font-size:12px}.report-dates{display:flex;justify-content:space-between;font-size:11px}.report-grid>*{min-width:0}
 @media print{.report-card{background:white!important;border-color:#b2beca;color:#142235}.report-card span,.report-card .report-badge,.report-card small{color:#142235!important}.report-ring b{background:white;color:#142235}.report-ring,.report-trend,.track,.fill,.report-trend .line{print-color-adjust:exact;-webkit-print-color-adjust:exact}.report-grid{display:block}.report-card{margin-bottom:9px}.report-card img{width:95px}.report-metrics{margin:7px 0}}
 </style>
+{% macro badge(label) %}{% if label %}<strong class="movement {{'movement-up' if label in ('晋级','新增上榜') else 'movement-down' if label in ('降档','掉出潜力榜') else ''}}">{{label}}</strong>{% else %}—{% endif %}{% endmacro %}
+<style>.movement{border:1px solid currentColor;padding:2px 6px;border-radius:4px;white-space:nowrap;font-size:12px}.movement-up{color:#83dbb7}.movement-down{color:#ffad83}@media print{.movement{color:#142235!important}}</style>
 {% macro value(n) %}{{n if n is not none else '—'}}{% endmacro %}
 {% macro bar(name,n,cap) %}
 <div class="bar-item"><span>{{name}}</span><div class="track"><i class="fill" style="width:{{100*n/(cap or 1)}}%"></i></div><b>{{n}}</b></div>
@@ -14,7 +16,7 @@
 {% for g in games %}
 <article class="report-card">
  <div class="head">{% if g.cover %}<img src="{{g.cover}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
- <div><span class="report-badge {{'potential' if state=='潜力' else ''}}">{{state}}</span><h3><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></h3></div></div>
+ <div><span class="report-badge {{'potential' if state=='潜力' else ''}}">{{state}}</span><h3><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></h3>{% if g.movement %}{{badge(g.movement)}}{% endif %}</div></div>
  <div class="report-metrics">
  <div><span>参考评分</span><b>{{value(g.score)}}</b></div>
  <div><span>在线峰值</span><b>{{value(g.peak_players)}}</b></div>
@@ -61,9 +63,19 @@
 </tbody></table></div>
 {% else %}<p>本期没有达到样本门槛的细分标签。</p>{% endif %}
 </section>
-<section><h2>往日游戏追踪 · {{report.tracking|length}} 款</h2>
-<div class="scroll"><table><thead><tr><th>游戏</th><th>潜力档位</th><th>发售日龄</th><th>参考评分</th><th>在线峰值</th><th>约 24h 评价增量</th></tr></thead><tbody>
-{% for g in report.tracking %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td><td>{{g.state}}</td><td>{{value(g.age)}}</td><td>{{value(g.score)}}</td><td>{{value(g.peak_players)}}</td><td>{{value(g.growth)}}</td></tr>
-{% else %}<tr><td colspan="6">本期无往日追踪记录。</td></tr>{% endfor %}</tbody></table></div>
+<section><h2>潜力榜变化与往日追踪</h2>
+{% if report.movement_available %}
+<p class="report-legend">{% for item in ['晋级','新增上榜','降档','掉出潜力榜','跟踪期结束','当日无评估'] %}<span>{{badge(item)}} {{report.movement_summary.get(item,0)}} 款</span>{% endfor %}</p>
+<p class="muted">与前一日归档比较。“新增上榜”包括首次入榜和重新入榜。</p>
+{% else %}<p class="muted">缺少相邻日期的潜力日报，暂无榜单变化对照。</p>{% endif %}
+<h3>往日游戏 · {{report.tracking|length}} 款</h3>
+<div class="scroll"><table><thead><tr><th>游戏</th><th>今日档位</th><th>昨日档位</th><th>变化</th><th>发售日龄</th><th>参考评分</th><th>在线峰值</th><th>约 24h 评价增量</th></tr></thead><tbody>
+{% for g in report.tracking %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td><td>{{g.state}}</td><td>{{g.previous_state or "—"}}</td><td>{{badge(g.movement)}}</td><td>{{value(g.age)}}</td><td>{{value(g.score)}}</td><td>{{value(g.peak_players)}}</td><td>{{value(g.growth)}}</td></tr>
+{% else %}<tr><td colspan="8">本期无往日追踪记录。</td></tr>{% endfor %}</tbody></table></div>
+{% if report.exits %}
+<h3>退出或未评估 · {{report.exits|length}} 款</h3>
+<div class="scroll"><table><thead><tr><th>游戏</th><th>发售日龄</th><th>昨日档位</th><th>今日档位</th><th>变化</th></tr></thead><tbody>
+{% for g in report.exits %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td><td>{{value(g.age)}}</td><td>{{g.previous_state}}</td><td>{{g.state}}</td><td>{{badge(g.movement)}}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
 <p class="muted">— 表示没有可用采样。在线峰值为 Radar 实际采样峰值。</p>
 </section>

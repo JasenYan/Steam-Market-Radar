@@ -15,15 +15,15 @@
   {% set binding_notice = request.args.get('homepage_binding') %}
   {% if binding_notice == 'saved' %}<p role="status">Steam 主页链接已保存。</p>{% endif %}
   {% if binding_notice == 'invalid' %}<p role="alert">请输入有效的 Steam 开发商、发行商或鉴赏家主页链接。</p>{% endif %}
-  {% if radar_admin_enabled and (not steam_profile.homepage or steam_profile.manual) %}
+  {% if radar_can('collect') and (not steam_profile.homepage or steam_profile.manual) %}
   <details{% if binding_notice == 'invalid' %} open{% endif %}>
     <summary>{{ '修改主页绑定' if steam_profile.manual else '手动绑定 Steam 主页' }}</summary>
-    <form method="post" action="{{ url_for('bind_company_homepage', kind=company_kind) }}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+    {% if radar_can('collect') %}<form method="post" action="{{ url_for('bind_company_homepage', kind=company_kind) }}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
       <input type="hidden" name="name" value="{{ name }}">
       <label for="steam-homepage-link">Steam 主页链接</label>
       <input id="steam-homepage-link" name="homepage" type="url" required maxlength="500" placeholder="https://store.steampowered.com/publisher/…" value="{{ steam_profile.homepage or '' }}" style="flex:1 1 235px">
       <button type="submit">保存绑定</button>
-    </form>
+    </form>{% endif %}
   </details>
   {% endif %}
 </section>

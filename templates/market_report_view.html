@@ -47,7 +47,7 @@
 </tr>{% else %}<tr><td colspan="5">本期没有已收录新游。</td></tr>{% endfor %}</tbody></table></div></section>
 <section><h2>常见标签</h2><p>{% for tag,n in report.tags %}{{tag|chinese_tag_name}} {{n}} 款{% if not loop.last %} · {% endif %}{% else %}暂无记录{% endfor %}</p></section>
 <p>统计口径为 Radar 已收录的新游，按期内采样峰值选出最多 12 款。累计评价取期末前最后有效采样，潜力档位来自同周期归档。— 表示没有可用记录。</p>
-{% endif %}</article>
+{% endif %} {% if row.period == 'daily' %}<p class="report-disclaimer" style="font-size:12px;line-height:1.6">数据来源与说明：数据采集自 Steam 官方公开接口及商店页面。潜力评级依据 Steam Market Radar 的独立评估标准，仅供市场观察参考，不代表游戏质量或 Steam、Valve 的官方评价。游戏封面、截图、商标等素材的相关权利归各自权利人所有。</p>{% endif %}</article>
 {% if printed %}<script>
 document.title = 'steam-market-{{row.period}}-{{row.start_day}}-{{exported|replace(":", "-")}}';
 window.addEventListener('load', () => window.print(), {once:true});

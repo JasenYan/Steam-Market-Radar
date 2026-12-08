@@ -160,4 +160,102 @@ def build(db,period,start,end):
         if score>0:
             hot.append((tag,round(score,1),len(members),len(paired),p,r))
     report["hot_tags"]=sorted(hot,key=lambda x:(-x[1],-x[3],x[0].casefold()))[:12]
+    if period=='daily':
+        add_daily_movements(db,report,start)
     return report
+
+
+def add_daily_movements(db, report, day):
+    prior=(day-timedelta(days=1)).isoformat()
+    def load(target):
+        return {aid:json.loads(payload) for aid,payload in db.execute(
+            "SELECT id,payload FROM potential_records WHERE period='daily' AND zone='Asia/Shanghai' AND day=?", (target,))}
+    current=load(day.isoformat())
+    previous=load(prior)
+    order={"潜力":1,"高潜力":2}
+    totals=Counter()
+    dropped=[]
+    def age_key(game):
+        age=game.get("age")
+        return (age if isinstance(age,int) else 999, -(game.get("score") or 0),game["id"])
+    for game in report["tracking"]+report["today_assessments"]:
+        before=previous.get(game["id"],{}).get("state")
+        game["previous_state"]=before
+        status=""
+        if previous:
+            new=order[game["state"]]
+            old=order.get(before,0)
+            if not old:status="新增上榜"
+            elif new>old:status="晋级"
+            elif new<old:status="降档"
+        game["movement"]=status
+        if status:totals[status]+=1
+    if previous and current:
+        for aid,old in previous.items():
+            if old.get("state") not in order:
+                continue
+            new=current.get(aid)
+            if new and new.get("state") in order:
+                continue
+            old_age=old.get("age")
+            age=new.get("age") if new else (old_age+1 if isinstance(old_age,int) else None)
+            if new and new.get("state") in ("观察","未入选"):
+                movement="掉出潜力榜"
+            elif not new and isinstance(age,int) and age>=7:
+                movement="跟踪期结束"
+            else:
+                movement="当日无评估"
+            totals[movement]+=1
+            shown=new or old
+            dropped.append(dict(id=aid,name=shown.get("name") or old.get("name") or str(aid),age=age,
+                                previous_state=old["state"],state=new.get("state") if new else "—",
+                                score=new.get("score") if new else None,movement=movement))
+    report["tracking"].sort(key=age_key)
+    report["movement_summary"]=dict(totals)
+    report["movement_available"]=bool(previous and current)
+    report["exits"]=sorted(dropped,key=age_key)
+
+
+def archive_closed_periods(radar):
+    """Catch up missed dates after restart without replacing manual reports."""
+    today=date.fromisoformat(radar.now()[:10])
+    yesterday=today-timedelta(days=1)
+    latest_week=today-timedelta(days=today.weekday()+7)
+    with radar.db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS market_report_auto (
+            period TEXT PRIMARY KEY, last_day TEXT NOT NULL)""")
+    for period,latest,days in (("daily",yesterday,1),("weekly",latest_week,7)):
+        with radar.db() as db:
+            row=db.execute("SELECT last_day FROM market_report_auto WHERE period=?",(period,)).fetchone()
+        start=date.fromisoformat(row[0])+timedelta(days=days) if row else latest
+        while start<=latest:
+            if radar.status.get("running"):
+                return
+            end=start+timedelta(days=days-1)
+            lo=start.isoformat()
+            with radar.db() as db:
+                exists=db.execute("SELECT 1 FROM market_report_archive WHERE period=? AND start_day=?",(period,lo)).fetchone()
+                if not exists:
+                    # Read every report metric against the same database snapshot.
+                    db.execute("BEGIN")
+                    report=build(db,period,start,end)
+                    db.rollback()
+                    body=gzip.compress(json.dumps(report,ensure_ascii=False,separators=(",",":")).encode(),mtime=0)
+                    db.execute("INSERT OR IGNORE INTO market_report_archive VALUES (?,?,?,?,?)",
+                               (period,lo,end.isoformat(),radar.now(),body))
+                db.execute("""INSERT INTO market_report_auto VALUES (?,?)
+                    ON CONFLICT(period) DO UPDATE SET last_day=max(last_day,excluded.last_day)""",(period,lo))
+            start+=timedelta(days=days)
+
+
+def run_auto_archive(radar, logger):
+    from threading import Event
+
+    wait=Event()
+    while True:
+        try:
+            if not radar.status.get("running"):
+                archive_closed_periods(radar)
+        except Exception:
+            logger.exception("Market report automatic archive failed")
+        wait.wait(30)

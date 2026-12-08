@@ -575,11 +575,12 @@ def refresh_game(aid):
  return jsonify(ok=True,message='已提交单游戏采样')
 @app.post('/rules')
 def add_rule():
+ from flask import session
  f=request.form; at=f.get('at_time',''); lo=f.get('min_players',type=int);hi=f.get('max_players',type=int); scope=f.get('scope','released');metric=f.get('metric','all')
  if scope not in ('new','released','watch','all','today_new','future','due','recent7','recent30','upcoming','missing_followers','potential_daily','potential_weekly','today_players','today_metrics','tomorrow','upcoming_daily','recent7_players') or metric not in ('all','players','reviews','details','followers','reviews_followers') or (lo is not None and hi is not None and lo>hi) or any(x is not None and x<0 for x in (lo,hi)):return '规则参数无效',400
  if at and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',at):return '时间无效',400
  if scope=='new':lo=hi=None
- with db() as c:c.execute('INSERT INTO rules(name,scope,metric,minutes,min_players,max_players,pages,workers,enabled,at_time) VALUES (?,?,?,?,?,?,?,?,1,?)',(f.get('name') or '采集规则',scope,metric,max(5,min(43200,f.get('minutes',60,type=int))),lo,hi,max(1,min(300,f.get('pages',3,type=int))),max(1,min(6,f.get('workers',6,type=int))),at or None))
+ with db() as c:c.execute('INSERT INTO rules(name,scope,metric,minutes,min_players,max_players,pages,workers,enabled,at_time,owner) VALUES (?,?,?,?,?,?,?,?,1,?,?)',(f.get('name') or '采集规则',scope,metric,max(5,min(43200,f.get('minutes',60,type=int))),lo,hi,max(1,min(300,f.get('pages',3,type=int))),max(1,min(6,f.get('workers',6,type=int))),at or None,session.get('radar_admin')))
  return redirect('/?view=settings')
 @app.post('/rules/<int:rid>/<action>')
 def change_rule(rid,action):
@@ -593,7 +594,7 @@ def change_rule(rid,action):
  return redirect('/?view=settings')
 @app.context_processor
 def rule_context():
- with db() as c:rules=[dict(r) for r in c.execute('SELECT * FROM rules ORDER BY id')]
+ with db() as c:rules=[dict(r) for r in c.execute('SELECT * FROM rules ORDER BY enabled DESC,id')]
  return dict(rules=rules)
 @app.post('/timezone')
 def timezone_setting():

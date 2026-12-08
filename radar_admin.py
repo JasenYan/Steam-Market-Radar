@@ -215,6 +215,9 @@ def install(app, database, state_dir, origin, cookie_path, initial_accounts):
                 db.execute("UPDATE radar_admin_users SET role='user' WHERE role='pending' AND username=?", (name,))
             elif action == "delete":
                 db.execute("UPDATE radar_admin_users SET role='deleted',revision=revision+1 WHERE role IN ('collector','user','pending') AND username=?", (name,))
+            elif action in ("make_user", "make_collector"):
+                new_role = "collector" if action == "make_collector" else "user"
+                db.execute("UPDATE radar_admin_users SET role=?,revision=revision+1 WHERE role IN ('collector','user') AND role<>? AND username=?", (new_role,new_role,name))
             elif action == "reset" and 8 <= len(password) <= 128:
                 db.execute("UPDATE radar_admin_users SET password_hash=?, activated=0, revision=revision+1 WHERE role IN ('collector','user') AND username=?", (generate_password_hash(password),name))
             else:

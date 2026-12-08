@@ -25,7 +25,7 @@
       <i aria-hidden="true" style="height:{{ 100*n/maximum }}%"></i><b>{{n}}</b><small>{{period[8:] if interval=='day' else period}}</small>
     </div>{% endfor %}
   </div></div>{% else %}<p>暂无可统计的已发售游戏。</p>{% endif %}
-  {% if radar_admin_enabled and radar_admin_name() and radar_admin_role() in ('super','collector') %}
+  {% if radar_admin_enabled and radar_admin_name() and radar_admin_role() == 'super' %}
   <details><summary>设置统计起始月份</summary><form method="post" action="{{url_for('save_date_report_since')}}">
     <label>统计起始月份 <input type="month" name="since" value="{{since}}" max="{{today[:7]}}"></label><button>保存</button>
   </form></details>

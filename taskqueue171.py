@@ -44,6 +44,8 @@ def describe(path,form):
  return kind+action+' · '+(form.get('name') or form.get('link') or '未指定')[:120],None
 
 def submit(path,form,trigger='manual'):
+ from flask import has_request_context, session
+ owner=session.get('radar_admin') if trigger=='manual' and has_request_context() else None
  form=dict(form); label,rid=describe(path,form)
  payload=json.dumps(form,ensure_ascii=False,sort_keys=True)
  with GUARD,db() as c:
@@ -54,7 +56,7 @@ def submit(path,form,trigger='manual'):
   if n>=LIMIT:return dict(ok=False,message='等待队列已满（5/5），请删除等待任务或稍后重试。'),409
   if rid is not None and not c.execute('SELECT 1 FROM rules WHERE id=?',(rid,)).fetchone():return dict(ok=False,message='规则不存在'),404
   job=uuid.uuid4().hex
-  c.execute('INSERT INTO task_queue171(id,path,form,label,trigger,rule_id,zone,created,state) VALUES (?,?,?,?,?,?,?,?,?)',(job,path,payload,label,trigger,rid,N['ZONE'],N['now'](),'waiting'))
+  c.execute('INSERT INTO task_queue171(id,path,form,label,trigger,rule_id,zone,created,state,owner) VALUES (?,?,?,?,?,?,?,?,?,?)',(job,path,payload,label,trigger,rid,N['ZONE'],N['now'](),'waiting',owner))
  WAKE.set();return dict(ok=True,id=job,state='waiting',position=n+1,message='已加入任务队列（等待位置 '+str(n+1)+'）'),202
 
 def submit_rule(r):
@@ -80,6 +82,8 @@ def intercept():
 
 def public(r):
  d={k:r[k] for k in ('id','label','trigger','state','created','started','finished','message','result_url','zone')}
+ allowed=app.config.get("RADAR_CAN_MANAGE_OWNED")
+ d["can_cancel"]=bool(r["state"]=="waiting" and allowed and allowed(r["owner"] if r["trigger"]=="manual" else None))
  for k in ('created','started','finished'):d[k]=N['display_time'](d[k])
  return d
 
