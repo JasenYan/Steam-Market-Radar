@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% set title = ('Steam 市场日报' if row.period=='daily' else 'Steam 市场周报') %}
+{% block content %}
+<style>
+@page{size:A4 {{orientation}};margin:14mm}
+@media print{
+ body,main{display:block!important;margin:0!important;padding:0!important;background:white!important;color:#142235!important;max-width:none!important;overflow:visible!important}
+ #radar-navigation,.radar-mobile-bar,#radar-nav-backdrop,#radar-admin-tools,#queue171-toasts,.report-actions{display:none!important}
+ main>*:not(.market-print){display:none!important}
+ .market-print,.market-print header,.market-print section{background:white!important;color:#142235!important;border:0!important;padding:0!important;position:static!important}
+ .market-print th,.market-print td,.market-print small,.market-print p,.market-print a{color:#142235!important;background:white!important}
+ .market-print .scroll,.market-print .radar-table-wrap{overflow:visible!important;max-height:none!important}
+ .market-print table{min-width:0!important;width:100%!important}
+ .market-print th,.market-print td{padding:5px!important;white-space:normal!important}
+ .market-print tr{break-inside:avoid}
+ .market-print thead{display:table-header-group}
+ .market-print h2{break-after:avoid}
+ .market-print .radar-sticky-head{transform:none!important}
+}
+.market-kpis{display:flex;gap:24px;flex-wrap:wrap}
+.market-kpis div{min-width:105px}.market-kpis strong{display:block;font-size:25px}
+</style>
+<article class="market-print">
+{% if printed %}
+<div class="report-source" style="font-size:12px;margin-bottom:12px;line-height:1.55;overflow-wrap:anywhere">
+  <strong>Steam Market Radar · Steam 市场雷达</strong><br>
+  网站 <a href="{{origin}}{{url_for('home')}}">{{origin}}{{url_for('home')}}</a><br>
+  原报告 <a href="{{origin}}{{url_for('market_report',period=row.period,start=row.start_day)}}">{{origin}}{{url_for('market_report',period=row.period,start=row.start_day)}}</a>
+</div>
+{% endif %}
+<header><div><h1>{{title}}</h1>
+<p>{{row.start_day}}{% if row.end_day!=row.start_day %} 至 {{row.end_day}}{% endif %} · 北京时间</p>
+<small>归档 {{row.created|replace('T',' ')}}{% if printed %} · PDF 导出 {{exported|replace('T',' ')}}（UTC+8）{% endif %}</small></div></header>
+<div class="report-actions" style="margin:12px 0"><a href="{{url_for('market_reports')}}">← 返回报告库</a>
+<a class="btn secondary" href="{{url_for('market_report',period=row.period,start=row.start_day,print=1)}}" target="_blank" rel="noopener">保存 PDF · A4 竖版</a>
+<a class="btn secondary" href="{{url_for('market_report',period=row.period,start=row.start_day,print=1,paper='landscape')}}" target="_blank" rel="noopener">保存 PDF · A4 横版</a></div>
+{% if row.period=='daily' and report.today_assessments is defined %}{% include 'market_report_daily.html' %}
+{% elif row.period=='weekly' and report.weekdays is defined %}{% include 'market_report_weekly.html' %}
+{% else %}<section><h2>市场概况</h2><div class="market-kpis">
+{% for label,value in [('已收录新游',report.total),('上期新游',report.previous),('支持简中',report.cn),('高潜力',report.high)] %}<div><strong>{{value}}</strong><small>{{label}}</small></div>{% endfor %}
+</div><p>在线采样 {{report.online}} / {{report.total}} 款 · 评价采样 {{report.rated}} / {{report.total}} 款</p></section>
+{% if row.period=='weekly' %}<section><h2>按日发售</h2><p>{% for day,count in report.daily %}{{day[5:]}} {{count}} 款{% if not loop.last %} · {% endif %}{% else %}暂无记录{% endfor %}</p></section>{% endif %}
+<section><h2>重点新游</h2><div class="scroll"><table><thead><tr><th>游戏</th><th>采样峰值在线</th><th>累计评价</th><th>好评率</th><th>潜力状态</th></tr></thead><tbody>
+{% for g in report.featured %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td>
+<td>{{g.peak if g.peak is not none else '—'}}</td><td>{{g.reviews if g.reviews is not none else '—'}}</td>
+<td>{{('%d%%'|format(g.rate)) if g.rate is not none else '—'}}</td><td>{{g.grade or '—'}}</td>
+</tr>{% else %}<tr><td colspan="5">本期没有已收录新游。</td></tr>{% endfor %}</tbody></table></div></section>
+<section><h2>常见标签</h2><p>{% for tag,n in report.tags %}{{tag|chinese_tag_name}} {{n}} 款{% if not loop.last %} · {% endif %}{% else %}暂无记录{% endfor %}</p></section>
+<p>统计口径为 Radar 已收录的新游，按期内采样峰值选出最多 12 款。累计评价取期末前最后有效采样，潜力档位来自同周期归档。— 表示没有可用记录。</p>
+{% endif %}</article>
+{% if printed %}<script>
+document.title = 'steam-market-{{row.period}}-{{row.start_day}}-{{exported|replace(":", "-")}}';
+window.addEventListener('load', () => window.print(), {once:true});
+</script>{% endif %}
+{% endblock %}

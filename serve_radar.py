@@ -123,6 +123,8 @@ def protect_collection_controls():
                 abort(403)
             if request.path == "/date-report/since" and role() in ("super","collector"):
                 return None
+            if request.path == "/market-reports/generate" and role() in ("super", "collector"):
+                return None
             allowed = re.fullmatch(r"/(?:collect|stop|resume-auto|retry16|followers16|favorites/\d+|game/\d+/refresh|queue171/[^/]+/cancel|(?:publisher|developer)/(?:collect|refresh|bind-homepage)|(?:publishers|developers)/add|potential/run|browser-import)", request.path)
             if role() == "user" and not re.fullmatch(r"/(?:favorites|watch)/\d+", request.path):
                 return role_denied()
@@ -140,6 +142,9 @@ def protect_collection_controls():
 
 
 web.before_request_funcs.setdefault(None, []).insert(0, protect_collection_controls)
+
+import market_reports
+market_reports.install(web, radar, lambda: ADMIN_ENABLED and signed_in() and role() in ("super", "collector"))
 
 @web.post("/date-report/since")
 def save_date_report_since():
