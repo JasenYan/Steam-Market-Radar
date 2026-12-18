@@ -1,5 +1,6 @@
 """Compressed report snapshots with browser-side PDF output."""
 from collections import Counter
+from weekly_report import enrich_week, weekly_tier, week_groups
 from datetime import date, timedelta
 from hot_tags import GENERAL_TAGS, game_heat
 from statistics import median
@@ -12,6 +13,7 @@ from flask import abort, redirect, render_template, request, url_for
 
 
 def install(web, radar, may_generate):
+    web.jinja_env.globals['week_groups'] = week_groups
     web.jinja_env.globals['market_reports_available'] = True
     with radar.db() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS market_report_archive (
@@ -81,7 +83,11 @@ def build(db,period,start,end):
     for aid,payload in db.execute("""SELECT id,payload FROM potential_records WHERE period=? AND day=? AND zone='Asia/Shanghai'""",(period,lo)):
         data=json.loads(payload)
         grade=data.get("state")
-        if grade in ("高潜力","潜力","观察"):
+        if period == "weekly":
+            grade = weekly_tier(data)
+            data["state"] = grade
+            grades[aid] = grade
+        elif grade in ("高潜力","潜力","观察"):
             grades[aid]=grade
         if grade in ("高潜力","潜力"):
             assessments.append(dict(id=aid, **{key:data.get(key) for key in (
@@ -140,6 +146,7 @@ def build(db,period,start,end):
         report["review_leaders"]=[dict(name=g["name"],id=g["id"],v=g["reviews"])
                                   for g in sorted(games,key=lambda x:(-(x["reviews"] or 0),x["id"])) if g["reviews"] is not None][:8]
         report["frequency"]=tags.most_common(12)
+        enrich_week(db, report, start, by_id, grades)
     groups={}
     for game in games:
         for tag in set((game["tags"] or "").split(" | ")):

@@ -7,20 +7,54 @@
 .week-game{display:flex;gap:10px;align-items:center}.week-game img{width:85px;aspect-ratio:460/215;object-fit:cover;border-radius:4px}
 .week-card{break-inside:avoid;margin:9px 0;padding:10px 0;border-bottom:1px solid #39516a}.week-card p{margin:5px 0}
 @media print{.week-grid{display:block}.week-panel{margin-bottom:10px;break-inside:avoid}.week-game img{width:65px}}
+
+.week-path{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:12px 0}
+.week-path span{text-align:center;background:#6bb0f812;padding:6px 0;border-radius:5px;font-size:12px}
+.week-path b{display:block;margin-top:4px}
+.week-card{padding:16px;border:1px solid #39516a;border-radius:10px;line-height:1.65}
+.week-game img{width:min(32%,180px)}.week-game strong{font-size:17px}
+.week-panel,.week-row a{min-width:0;overflow-wrap:anywhere}
+.week-note{border-left:3px solid #51cbb6;padding:8px 14px;background:#51cbb60c;line-height:1.8}
+.week-ring{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.week-ring svg{width:115px}
+@media print{.week-card,.week-panel{color:#142235!important;break-inside:avoid}.week-path b{color:#142235!important}}
 </style>
+{% set ready=report.week_ready|default(report.weekly_assessments|length>0) %}
 {% macro bar(label,n,cap) %}
 <div class="week-row"><span>{{label}}</span><div class="week-track"><span style="width:{{100*n/(cap or 1)}}%"></span></div><b>{{n}}</b></div>
 {% endmacro %}
 <section><h2>本周市场概览</h2>
-<div class="market-kpis">{% for label,n in [('收录新游',report.total),('上周新游',report.previous),('支持简中',report.cn),('高潜力',report.high),('潜力',report.potential)] %}<div><strong>{{n}}</strong><small>{{label}}</small></div>{% endfor %}</div>
+<div class="market-kpis">{% for label,n in [('收录新游',report.total),('上周新游',report.previous),('支持简中',report.cn),('高潜力',report.high if ready else '—'),('潜力',report.potential if ready else '—')] %}<div><strong>{{n}}</strong><small>{{label}}</small></div>{% endfor %}</div>
 <p>{% if report.previous %}新游收录量较上周 {{'%+.1f'|format(100*(report.total-report.previous)/report.previous)}}%。{% endif %}{% if report.week_peak[1] %}本周发售量最高的日期是 {{report.week_peak[0]}}，共 {{report.week_peak[1]}} 款。{% endif %}</p>
 <p>在线采样覆盖 {{report.online}} / {{report.total}} 款，评价采样覆盖 {{report.rated}} / {{report.total}} 款。{% if report.total %}简中支持占 {{'%.1f'|format(100*report.cn/report.total)}}%。{% endif %}</p>
 </section>
+{% if report.prior_counts is defined %}
+<section><h2>发售节奏与市场结构</h2><div class="week-grid">
+<div class="week-panel"><h3>每日发售量 · 同星期对比</h3>
+{% set cap=[report.week_peak[1],report.prior_counts|max,1]|max %}
+<svg viewBox="0 0 420 174" role="img" aria-label="本周与上周每日发售数量">
+{% for y in [25,80,135] %}<path d="M30 {{y}}H390" stroke="#849ab6" opacity=".3"/>{% endfor %}
+{% for series,color in [(report.prior_counts,'#22b39d'),(report.weekdays|map(attribute=1)|list,'#529bf0')] %}
+<polyline fill="none" stroke="{{color}}" stroke-width="2.5" points="{% for n in series %}{{30+60*loop.index0}},{{135-110*n/cap}} {% endfor %}"/>
+{% for n in series %}{% set x=30+60*loop.index0 %}{% set y=135-110*n/cap %}
+<circle cx="{{x}}" cy="{{y}}" r="4" fill="{{color}}"><title>{{report.weekdays[loop.index0][0]}} 同星期 · {{'本周' if color=='#529bf0' else '上周'}} {{n}} 款</title></circle>
+{% if color=='#529bf0' %}<g text-anchor="middle" fill="currentColor" font-size="12"><text x="{{x}}" y="{{y-9}}">{{n}}</text><text x="{{x}}" y="159">{{report.weekdays[loop.index0][0][5:]}}</text></g>{% endif %}
+{% endfor %}{% endfor %}</svg>
+<span style="color:#529bf0">● 本周</span>　<span style="color:#22b39d">● 上周</span>　周一至周日 · 单位为款</div>
+<div class="week-panel"><h3>简中覆盖与典型表现</h3>
+{% if report.total %}{% set share=100*report.cn/report.total %}
+<div class="week-ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="41" fill="none" stroke="#40566e" stroke-width="10"/><circle cx="50" cy="50" r="41" fill="none" stroke="#22b39d" stroke-width="10" pathLength="100" stroke-dasharray="{{share}} 100" transform="rotate(-90 50 50)"/><text x="50" y="55" text-anchor="middle" fill="currentColor" font-size="15">{{'%.1f'|format(share)}}%</text></svg>
+<div>支持简中 {{report.cn}} 款<br>其他或未知 {{report.total-report.cn}} 款</div></div>
+<p>在线峰值中位数 <b>{{val(report.peak_median)}}</b> 人 · 累计评价中位数 <b>{{val(report.reviews_median)}}</b> 条</p>
+<p class="week-note">周末发售 {{report.weekdays[5][1]+report.weekdays[6][1]}} 款，占全周 {{'%.1f'|format(100*(report.weekdays[5][1]+report.weekdays[6][1])/report.total)}}%。周末新游观察时间较短，累计评价宜结合发售日解读。</p>
+{% else %}本周暂无新游。{% endif %}</div></div></section>
+{% else %}
 <section><h2>发售节奏</h2><div class="week-grid"><div class="week-panel"><h3>本周与上周</h3>
 {{bar('本周',report.total,[report.total,report.previous]|max)}}{{bar('上周',report.previous,[report.total,report.previous]|max)}}
 </div><div class="week-panel"><h3>周一至周日</h3>
 {% for day,n in report.weekdays %}{{bar(day[5:],n,report.week_peak[1])}}{% endfor %}</div></div>
 <p class="muted">图例：蓝条为已收录且已发售的新游数量，两张图分别缩放。</p></section>
+{% endif %}
 <section><h2>新游表现榜</h2>
 <div class="week-grid">
 {% for name, games in [('在线峰值',report.online_leaders),('累计评价',report.review_leaders)] %}
@@ -30,16 +64,39 @@
 <p class="muted">在线为周内采到的最高并发人数，评价为截至周末的累计评价。</p>
 </section>
 <section><h2>本周潜力作品</h2>
-{% for state in ['高潜力','潜力'] %}
-{% set games=report.weekly_assessments|selectattr('state','equalto',state)|list %}
-<h3>{{state}} · {{games|length}} 款</h3>
-{% for g in games %}
-<div class="week-card"><div class="week-game">{% if g.cover %}<img src="{{g.cover}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}<a href="{{url_for('game',aid=g.id)}}"><strong>{{g.name}}</strong></a></div>
+{% if not ready %}<p class="week-note">{{'本期尚无周评结果，档位暂不计数。' if report.week_ready is defined else '旧版归档缺少可核实的周评结果，请由超级管理员重新生成本周报告。'}}</p>
+{% else %}
+<p class="muted">峰值在线达到 5,000 人或周评价增量达到 1,000 条的作品优先展示。持续高潜力要求周评为高潜力，且周内至少连续 3 天日评为高潜力。每款仅归入一组。</p>
+{% set groups=week_groups(report.weekly_assessments) %}
+{% for label,cards,rows in groups %}
+<h3>{{label}} · {{cards|length + rows|length}} 款</h3>
+{% for g in cards %}
+<div class="week-card"><div class="week-game">{% if g.cover %}<img src="{{g.cover}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}<a href="{{url_for('game',aid=g.id)}}"><strong>{{g.name}}</strong></a> · {{g.state}}</div>
+<p class="week-note"><b>{{g.highlight}}</b></p>
 <p>评分 {{val(g.score)}} · 周内采样峰值 {{val(g.peak)}} · 周末累计评价 {{val(g.reviews)}} · 周评价增量 {{val(g.week_growth)}}{% if g.reviews and g.positive is not none %} · 好评率 {{'%.1f%%'|format(100*g.positive/g.reviews)}}{% endif %}{% if g.observed_days is not none %} · 有效观察 {{g.observed_days}} 天{% endif %}</p>
-<p><strong>归档依据</strong> {{g.reason or g.stage or '归档未提供进一步说明。'}}</p>
+{% if g.path is defined %}
+<p>发售 {{g.released}} · 周内平均在线 {{val(g.avg_players)}} · 采样覆盖 {{val(g.coverage)}}{% if g.coverage is not none %}%{% endif %}</p>
+<div class="week-path">{% for state in g.path %}<span>{{report.weekdays[loop.index0][0][5:]}}<b style="color:{{'#e6a53e' if state=='高潜力' else '#27b9a1' if state=='潜力' else 'inherit'}}">{{state or '—'}}</b></span>{% endfor %}</div>
+{% endif %}
 </div>
-{% else %}<p>周报归档中没有此档位的本周新游。</p>{% endfor %}
-{% endfor %}</section>
+{% endfor %}
+{% if rows %}
+{% if not printed %}<details><summary style="cursor:pointer;padding:8px 0">展开{{label}}简表 · {{rows|length}} 款</summary>{% endif %}
+<div class="scroll"><table><thead><tr><th>游戏</th><th>周评</th><th>评分</th><th>在线峰值</th><th>周评价增量</th><th>好评率</th>{% if label!='其他入选作品' %}<th>值得关注</th>{% endif %}</tr></thead>
+<tbody>{% for g in rows %}<tr><td><a href="{{url_for('game',aid=g.id)}}">{{g.name}}</a></td><td>{{g.state}}</td><td>{{val(g.score)}}</td><td>{{val(g.peak)}}</td><td>{{val(g.week_growth)}}</td><td>{{'%.1f%%'|format(100*g.positive/g.reviews) if g.reviews and g.positive is not none else '—'}}</td>{% if label!='其他入选作品' %}<td>{{g.highlight}}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+{% if not printed %}</details>{% endif %}
+{% endif %}
+{% else %}<p>本周暂无入选作品。</p>{% endfor %}
+{% if report.candidates %}<p>重点候选 · {{report.candidates|length}} 款，暂未计入潜力档</p>
+{% for aid,name in report.candidates %}<a href="{{url_for('game',aid=aid)}}">{{name}}</a>　{% endfor %}{% endif %}
+{% endif %}</section>
+{% if report.week_changes is defined %}
+<section><h2>本周新游 · 日榜变化</h2>
+<p>有日评记录 {{report.daily_coverage}} / 7 天。仅比较周内相邻两天都有明确评级的游戏，按变化次数统计，首日入选不计作晋级。</p>
+<div class="market-kpis">{% for label in ['新增上榜','晋级','降档','掉出潜力榜'] %}<div><strong>{{report.change_counts.get(label,0)}}</strong><small>{{label}}</small></div>{% endfor %}</div>
+{% if report.week_changes %}<div class="scroll"><table><thead><tr><th>日期</th><th>游戏</th><th>变化</th><th>前日 → 当日</th></tr></thead><tbody>
+{% for day,aid,name,label,a,b in report.week_changes %}<tr><td>{{day[5:]}}</td><td><a href="{{url_for('game',aid=aid)}}">{{name}}</a></td><td>{{label}}</td><td>{{a}} → {{b}}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>暂无可确认的变化。</p>{% endif %}</section>{% endif %}
 <section><h2>标签市场表现</h2>
 {% if report.hot_tags %}<div class="week-panel"><h3>热门细分标签</h3>{% for tag,score,count,paired,peak,reviews in report.hot_tags[:8] %}{{bar(tag|chinese_tag_name,score,100)}}{% endfor %}</div>
 <div class="scroll"><table><thead><tr><th>细分标签</th><th>热度</th><th>样本 / 收录</th><th>采样峰值中位数</th><th>评价中位数</th></tr></thead><tbody>
