@@ -1,5 +1,6 @@
 """Compressed report snapshots with browser-side PDF output."""
 from collections import Counter
+from weekly_report import enrich_week, weekly_tier, week_groups
 from datetime import date, timedelta
 from hot_tags import GENERAL_TAGS, game_heat
 from statistics import median
@@ -12,6 +13,7 @@ from flask import abort, redirect, render_template, request, url_for
 
 
 def install(web, radar, may_generate):
+    web.jinja_env.globals['week_groups'] = week_groups
     web.jinja_env.globals['market_reports_available'] = True
     with radar.db() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS market_report_archive (
@@ -57,6 +59,9 @@ def install(web, radar, may_generate):
         with radar.db() as db:
             report=build(db,period,start,end)
             body=gzip.compress(json.dumps(report,ensure_ascii=False,separators=(",",":")).encode(),mtime=0)
+            if period == "weekly":
+                db.execute("CREATE TABLE IF NOT EXISTS pending_market_weeks(day TEXT PRIMARY KEY, created TEXT)")
+                db.execute("DELETE FROM pending_market_weeks WHERE day=?", (start.isoformat(),))
             db.execute("INSERT OR REPLACE INTO market_report_archive VALUES (?,?,?,?,?)",
                        (period,start.isoformat(),end.isoformat(),radar.now(),body))
         return redirect(url_for("market_report",period=period,start=start.isoformat()),303)
@@ -81,7 +86,11 @@ def build(db,period,start,end):
     for aid,payload in db.execute("""SELECT id,payload FROM potential_records WHERE period=? AND day=? AND zone='Asia/Shanghai'""",(period,lo)):
         data=json.loads(payload)
         grade=data.get("state")
-        if grade in ("高潜力","潜力","观察"):
+        if period == "weekly":
+            grade = weekly_tier(data)
+            data["state"] = grade
+            grades[aid] = grade
+        elif grade in ("高潜力","潜力","观察"):
             grades[aid]=grade
         if grade in ("高潜力","潜力"):
             assessments.append(dict(id=aid, **{key:data.get(key) for key in (
@@ -140,6 +149,7 @@ def build(db,period,start,end):
         report["review_leaders"]=[dict(name=g["name"],id=g["id"],v=g["reviews"])
                                   for g in sorted(games,key=lambda x:(-(x["reviews"] or 0),x["id"])) if g["reviews"] is not None][:8]
         report["frequency"]=tags.most_common(12)
+        enrich_week(db, report, start, by_id, grades)
     groups={}
     for game in games:
         for tag in set((game["tags"] or "").split(" | ")):
@@ -224,6 +234,23 @@ def archive_closed_periods(radar):
     with radar.db() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS market_report_auto (
             period TEXT PRIMARY KEY, last_day TEXT NOT NULL)""")
+        db.execute("CREATE TABLE IF NOT EXISTS pending_market_weeks(day TEXT PRIMARY KEY, created TEXT)")
+        ready = db.execute("""
+            SELECT p.day,p.created FROM pending_market_weeks p JOIN potential_runs r
+            ON r.day=p.day AND r.period='weekly' AND r.zone='Asia/Shanghai'
+        """).fetchall()
+    for day, stamp in ready:
+        start = date.fromisoformat(day)
+        with radar.db() as db:
+            db.execute("BEGIN")
+            report = build(db, "weekly", start, start+timedelta(days=6))
+            db.rollback()
+            body = gzip.compress(json.dumps(report, ensure_ascii=False, separators=(",",":")).encode(), mtime=0)
+            db.execute("""UPDATE market_report_archive SET payload=?, created=?
+                WHERE period='weekly' AND start_day=? AND created=?
+                AND EXISTS (SELECT 1 FROM pending_market_weeks WHERE day=? AND created=?)""",
+                (body, radar.now(), day, stamp, day, stamp))
+            db.execute("DELETE FROM pending_market_weeks WHERE day=? AND created=?", (day, stamp))
     for period,latest,days in (("daily",yesterday,1),("weekly",latest_week,7)):
         with radar.db() as db:
             row=db.execute("SELECT last_day FROM market_report_auto WHERE period=?",(period,)).fetchone()
@@ -241,8 +268,11 @@ def archive_closed_periods(radar):
                     report=build(db,period,start,end)
                     db.rollback()
                     body=gzip.compress(json.dumps(report,ensure_ascii=False,separators=(",",":")).encode(),mtime=0)
-                    db.execute("INSERT OR IGNORE INTO market_report_archive VALUES (?,?,?,?,?)",
-                               (period,lo,end.isoformat(),radar.now(),body))
+                    stamp = radar.now()
+                    inserted = db.execute("INSERT OR IGNORE INTO market_report_archive VALUES (?,?,?,?,?)",
+                                          (period,lo,end.isoformat(),stamp,body))
+                    if inserted.rowcount and period == "weekly" and not report["week_ready"]:
+                        db.execute("INSERT OR REPLACE INTO pending_market_weeks VALUES (?,?)", (lo, stamp))
                 db.execute("""INSERT INTO market_report_auto VALUES (?,?)
                     ON CONFLICT(period) DO UPDATE SET last_day=max(last_day,excluded.last_day)""",(period,lo))
             start+=timedelta(days=days)
